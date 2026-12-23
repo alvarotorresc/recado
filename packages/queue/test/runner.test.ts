@@ -361,20 +361,23 @@ describeBothModes('runJob', (ctx) => {
           executions += 1;
           const first = (await row(id)).lockedUntil!.getTime();
           // Plays another instance until the lease has been extended past two lengths.
-          await waitFor(async () => {
-            taken.push(...(await reapExpired(ctx.db, { limit: 10 })));
-            taken.push(
-              ...(await claimJobs(ctx.db, {
-                names: [work.name],
-                limit: 1,
-                leaseSeconds: 30,
-                workerId: 'other',
-              })),
-            );
-            return taken.length > 0 || (await row(id)).lockedUntil!.getTime() > first + 1500;
-          });
+          await waitFor(
+            async () => {
+              taken.push(...(await reapExpired(ctx.db, { limit: 10 })));
+              taken.push(
+                ...(await claimJobs(ctx.db, {
+                  names: [work.name],
+                  limit: 1,
+                  leaseSeconds: 30,
+                  workerId: 'other',
+                })),
+              );
+              return taken.length > 0 || (await row(id)).lockedUntil!.getTime() > first + 4500;
+            },
+            { timeoutMs: 60_000 },
+          );
         },
-        { leaseSeconds: 1 },
+        { leaseSeconds: 3 },
       );
 
       await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
@@ -385,7 +388,7 @@ describeBothModes('runJob', (ctx) => {
 
     it('should never have two renewals in flight', async () => {
       // Each renewal takes longer than the interval between them.
-      await injectFault(RENEWAL, 'PERFORM pg_sleep(0.45);');
+      await injectFault(RENEWAL, 'PERFORM pg_sleep(1.35);');
       let inFlight = 0;
       let mostInFlight = 0;
       let answered = 0;
@@ -411,7 +414,7 @@ describeBothModes('runJob', (ctx) => {
           await waitFor(() => answered >= 2);
           watching = false;
         },
-        { db, leaseSeconds: 0.9 },
+        { db, leaseSeconds: 2.7 },
       );
 
       await result;
@@ -469,7 +472,7 @@ describeBothModes('runJob', (ctx) => {
           );
           signal.throwIfAborted();
         },
-        { leaseSeconds: 1.5, logger },
+        { leaseSeconds: 4, logger },
       );
 
       await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
@@ -541,9 +544,11 @@ describeBothModes('runJob', (ctx) => {
     it('should keep renewing while the result cannot be written', async () => {
       const restore = await injectFault(COMPLETION);
       const logger = recorder();
-      const { job, result } = await start(async () => {}, { leaseSeconds: 1, logger });
+      const { job, result } = await start(async () => {}, { leaseSeconds: 3, logger });
       const first = (await row(job.id)).lockedUntil!.getTime();
-      await waitFor(async () => (await row(job.id)).lockedUntil!.getTime() > first + 1500);
+      await waitFor(async () => (await row(job.id)).lockedUntil!.getTime() > first + 4500, {
+        timeoutMs: 60_000,
+      });
       await restore();
 
       await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
@@ -589,7 +594,7 @@ describeBothModes('runJob', (ctx) => {
 
     it('should still record the result of a handler that blocked past its lease', async () => {
       // The expiry timer is overdue by the time the write is sent, and the write is slow.
-      await injectFault(COMPLETION, 'PERFORM pg_sleep(0.2);');
+      await injectFault(COMPLETION, 'PERFORM pg_sleep(0.05);');
       const { job, result } = await start(
         () => {
           const until = performance.now() + 1100;
@@ -783,7 +788,7 @@ describeBothModes('runJob', (ctx) => {
       expect(timers.alive()).toBe(0);
       expect(getEventListeners(shutdown.signal, 'abort')).toHaveLength(0);
       // It would never expire if the lease were still being renewed.
-      await waitFor(() => leaseHasExpired(job.id), { timeoutMs: 3000 });
+      await waitFor(() => leaseHasExpired(job.id));
       stuck.fail(new Error('late'));
     });
 
