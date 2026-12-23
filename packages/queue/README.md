@@ -381,4 +381,4 @@ The tests use a real Postgres in a container, with no database mocks, and run bo
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](LICENSE)
