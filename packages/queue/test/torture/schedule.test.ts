@@ -65,6 +65,18 @@ describeBothModes('schedules', (ctx) => {
     ctx.adminPool.query(`UPDATE queue.schedules SET last_slot = ${to}`);
   const thisMinute = `date_trunc('minute', now()) - interval '1 millisecond'`;
 
+  /**
+   * Deletes the jobs and rewinds in one step. In two, a real minute could begin in between:
+   * its job would be created, and then asked for a second time.
+   */
+  const startOver = (to = thisMinute) =>
+    ctx.adminPool.query(`
+      BEGIN;
+      LOCK TABLE queue.schedules IN SHARE ROW EXCLUSIVE MODE;
+      DELETE FROM queue.jobs;
+      UPDATE queue.schedules SET last_slot = ${to.replace('now()', 'clock_timestamp()')};
+      COMMIT`);
+
   const eachFired = (names: string[]) =>
     waitFor(
       async () => {
@@ -88,8 +100,7 @@ describeBothModes('schedules', (ctx) => {
     let jobs = 0;
     let waiters = 0;
     for (let round = 0; round < ROUNDS; round += 1) {
-      await ctx.adminPool.query('DELETE FROM queue.jobs');
-      await rewind(thisMinute);
+      await startOver();
       let watching = true;
       const watch = (async () => {
         while (watching) {
@@ -122,8 +133,7 @@ describeBothModes('schedules', (ctx) => {
     const first = await startWorkers(PROCESSES, everyMinute);
     for (const proc of first) proc.signal('SIGTERM');
     await Promise.all(first.map((proc) => proc.exited));
-    await ctx.adminPool.query('DELETE FROM queue.jobs');
-    await rewind(`now() - interval '365 days'`);
+    await startOver(`now() - interval '365 days'`);
     const { rows: before } = await ctx.adminPool.query<{ now: Date }>(
       `SELECT date_trunc('minute', now()) AS now`,
     );
@@ -156,8 +166,7 @@ describeBothModes('schedules', (ctx) => {
       expect((await fired()).filter((row) => row.name === 'v')).toEqual([]);
     }
 
-    await ctx.adminPool.query('DELETE FROM queue.jobs');
-    await rewind(`now() - interval '2 years'`);
+    await startOver(`now() - interval '2 years'`);
     await eachFired(['v', 'z']);
     await pause(700);
     const newest = await fired();
@@ -171,8 +180,7 @@ describeBothModes('schedules', (ctx) => {
 
     // An old process restarts after the new ones: now it is the last one.
     await startWorkers(1, older, 'OLD');
-    await ctx.adminPool.query('DELETE FROM queue.jobs');
-    await rewind(`now() - interval '2 days'`);
+    await startOver(`now() - interval '2 days'`);
     await eachFired(['v', 'z']);
     await pause(700);
     const rolledBack = await fired();
