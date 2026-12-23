@@ -1,0 +1,77 @@
+{
+  "name": "recado",
+  "version": "0.0.0",
+  "description": "Background job queue for TypeScript that stores jobs in your own Postgres database.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "files": [
+    "dist",
+    "sql"
+  ],
+  "bin": {
+    "recado": "./dist/cli.js"
+  },
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./prisma": {
+      "import": {
+        "types": "./dist/prisma.d.ts",
+        "default": "./dist/prisma.js"
+      },
+      "require": {
+        "types": "./dist/prisma.d.cts",
+        "default": "./dist/prisma.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "prisma": [
+        "./dist/prisma.d.cts"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "lint": "eslint . && prettier --check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:torture": "vitest run --mode torture --passWithNoTests",
+    "bench": "tsx bench/index.ts"
+  },
+  "peerDependencies": {
+    "pg": "^8.11.0"
+  },
+  "dependencies": {
+    "croner": "^11.2.0"
+  },
+  "devDependencies": {
+    "@prisma/client": "~6.19.3",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "pg-boss": "^12.43.0",
+    "prisma": "~6.19.3",
+    "testcontainers": "^12.2.3",
+    "tsdown": "^0.23.11",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

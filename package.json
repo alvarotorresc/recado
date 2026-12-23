@@ -1,0 +1,37 @@
+{
+  "name": "recado-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.2",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "pnpm -r run build",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc -p tsconfig.json && pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "test:torture": "pnpm -r run test:torture",
+    "example:db": "docker compose -f examples/minimal/compose.yaml up",
+    "example:worker": "tsx --tsconfig tsconfig.json examples/minimal/worker.ts",
+    "example:enqueue": "tsx --tsconfig tsconfig.json examples/minimal/enqueue.ts",
+    "prepare": "lefthook install"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.1",
+    "lefthook": "^2.3.3",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.3",
+    "recado": "workspace:*",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  },
+  "license": "MIT"
+}
