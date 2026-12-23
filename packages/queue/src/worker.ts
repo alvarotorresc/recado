@@ -48,6 +48,9 @@ export interface WorkerOptions {
   onFailed?: (job: { id: string; name: string; error: string | null }) => void | Promise<void>;
 }
 
+/** The payload can only be left out when an empty one is valid for the job. */
+type SchedulePayload<P> = Record<string, never> extends P ? [payload?: P] : [payload: P];
+
 export interface Worker {
   /** Registers the handler of a job. Only jobs with a handler are claimed. */
   handle<P extends JsonObject>(job: JobDefinition<P>, handler: JobHandler<NoInfer<P>>): void;
@@ -57,7 +60,7 @@ export interface Worker {
     cron: string,
     options: { timezone: string },
     job: JobDefinition<P>,
-    payload?: NoInfer<P>,
+    ...payload: SchedulePayload<NoInfer<P>>
   ): void;
   /** Rejects with an `InstallationError` if the queue cannot be used. */
   start(): Promise<void>;
@@ -79,6 +82,8 @@ interface Schedule {
   failures: FailureStreak;
   /** After a failure, the moment before which this schedule is not tried again. */
   retryAt: number;
+  /** Whether the stored cron or time zone are the ones of another version. */
+  replaced: boolean;
 }
 
 interface FailureStreak {
@@ -323,6 +328,16 @@ export function createWorker(options: WorkerOptions): Worker {
       for (const row of await readSchedules(db, [...schedules.keys()])) {
         const schedule = schedules.get(row.name)!;
         if (phase !== 'running' || performance.now() < schedule.retryAt) continue;
+        const replaced = row.cron !== schedule.cron || row.timezone !== schedule.timezone;
+        if (replaced && !schedule.replaced) {
+          log.warn(
+            `Not firing the schedule "${row.name}": another worker started later with a ` +
+              'different one. If that worker is gone, restart this one.',
+            { stored: `${row.cron} ${row.timezone}`, own: `${schedule.cron} ${schedule.timezone}` },
+          );
+        }
+        schedule.replaced = replaced;
+        if (replaced) continue;
         await attempt(schedule.failures, async () => {
           // The cron and time zone are the ones in memory, never the ones of the row: an
           // older version of the application must not fire a newer schedule.
@@ -456,7 +471,7 @@ export function createWorker(options: WorkerOptions): Worker {
       cron: string,
       { timezone }: { timezone: string },
       job: JobDefinition<P>,
-      payload?: NoInfer<P>,
+      ...[payload]: SchedulePayload<NoInfer<P>>
     ) {
       assertNotStarted('schedule');
       if (!name) {
@@ -483,6 +498,7 @@ export function createWorker(options: WorkerOptions): Worker {
         maxAttempts: job.options.maxAttempts,
         failures: failureStreak(`fire the schedule "${name}"`),
         retryAt: 0,
+        replaced: false,
       });
     },
 

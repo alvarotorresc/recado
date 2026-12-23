@@ -94,7 +94,7 @@ To watch a second process recover the job of a killed one, run [the example of t
 1. **All or nothing.** A job exists if and only if the transaction that created it commits.
 2. **It is not lost.** A committed job ends up completed, or set aside as failed with its last error. Both are kept for a while (7 and 30 days by default). If no process has a handler for its name (it was renamed, or misspelled when enqueued from SQL), it stays pending: it is neither deleted nor failed, and a worker with a `logger` warns about it.
 3. **It runs at least once**, unless it is marked not to repeat.
-4. **One process at a time**, as long as the one holding it keeps giving signs of life. The exception is a job that goes past its time limit and ignores the order to stop: it may overlap with its retry.
+4. **One process at a time**, as long as the one holding it keeps giving signs of life. The exception is a handler that ignores the order to stop, after its time limit or after `worker.stop()`: if its process stays alive, it may overlap with the next attempt.
 5. **Never before its time.** A job for tomorrow does not run today.
 6. **One firing per scheduled time**, even with several copies of the application running.
 
@@ -150,7 +150,7 @@ A handler that throws is retried. By default there are 10 attempts, and the wait
 
 The attempt is counted when it starts, so a job that brings its process down ends up failed instead of bringing it down forever.
 
-Throw `PermanentError` to fail a job at once. `onFailed` is called when a job is set aside; it is a courtesy that can be missed if the process dies, so the stored row is what you rely on. With several workers, a job recovered from a dead process is reported to whichever of them does the maintenance.
+Throw `PermanentError` to fail a job at once. `onFailed` is called when a job is set aside; it is a courtesy that can be missed if the process dies or the answer of the database is lost, so the stored row is what you rely on. With several workers, a job recovered from a dead process is reported to whichever of them does the maintenance.
 
 ### Jobs that must not repeat: `maxAttempts: 1`
 
@@ -224,7 +224,7 @@ While it runs, a job is held under a lease of 60 seconds, renewed every 20. If i
 `worker.stop()` stops taking jobs and waits 7 seconds for the running ones. Then it aborts their signal and gives them 1 more second. With the defaults it returns in under 10 seconds, the time Docker waits before killing a container.
 
 - A job whose handler stops in time goes back to the queue to be taken at once, or fails if it had no attempts left. The interrupted attempt counts.
-- A job whose handler ignores the signal is left alone until its lease expires, so that no other process starts it while this one may still be working. If something in that handler keeps the process alive, end it with `process.exit()`.
+- A job whose handler ignores the signal is left alone until its lease expires, which gives this process time to end. Call `process.exit()` after `stop()`: if that handler kept the process alive past the lease, another one would run the job at the same time.
 
 `stop()` does not close your pool. The worker does not listen for process signals: call `stop()` from your own handler.
 
@@ -241,8 +241,8 @@ Register the handler first. The expression has exactly five fields, and the time
 
 - A new schedule, or one whose expression or time zone changed, starts counting now. Past times do not fire.
 - If the application was down for several times, it fires once on return, for the latest one. The handler gets that time in `slot` and can decide it is too late.
-- While two versions of the application run with different schedules, the one that started last wins.
-- A schedule removed from the code stops firing. Its row stays in `queue.schedules`.
+- While two versions of the application run with different schedules, the one that started last wins, and the other one logs a warning. If the winner then goes away, as when a process of the old version restarts in the middle of a deployment, the schedule does not fire until a process of the new version starts again.
+- A schedule removed from the code stops firing. Its row stays in `queue.schedules`, so adding it again later counts as having been down: it fires once for the latest time. Delete the row to start afresh.
 
 ### Daylight saving time
 
@@ -263,7 +263,7 @@ So `0 0,1,2,3 * * *` is a list of fixed times, and `0 1-3 * * *` is a rhythm. In
 
 The worker never creates or changes tables. `recado sql` prints the SQL, you add it to your migrations, and `worker.start()` rejects with an `InstallationError` that says what to do if the schema is missing, has another version or is not accessible. The SQL can be applied twice and contains no `DROP`. A later version of the schema is printed with `recado sql --from <your version>`.
 
-Everything lives in a schema called `queue`: the tables `jobs`, `schedules` and `meta`, and the function `queue.enqueue`.
+Everything lives in a schema called `queue`: the tables `jobs`, `schedules` and `meta`, and the functions `queue.enqueue` and `queue.retry_job`.
 
 Connect the application with the role that owns those tables, normally the one that runs the migrations. Row level security is on and has no policies.
 
@@ -318,7 +318,7 @@ On Supabase, also add `node_modules/recado/sql/supabase.sql` to your migrations.
 ### The connection pool
 
 - Set `connectionTimeoutMillis` on your pool, so that nothing waits forever for a connection.
-- If handlers use the same pool as the worker, its `max` has to be greater than `concurrency`.
+- If handlers use the same pool as the worker, its `max` has to be greater than `concurrency`. A handler that ignores its time limit frees its place but may keep its connection.
 - The worker gives each of its own operations up to 30 seconds (less with a shorter lease), then treats it as a database error and tries again.
 - While it runs, the worker listens for connection errors on the pool, so a database restart does not crash the process.
 
@@ -332,22 +332,24 @@ Put identifiers in payloads, not personal data. A failed job stores the name and
 
 ### `createWorker`
 
-| Option                    | Default         | Meaning                                                |
-| ------------------------- | --------------- | ------------------------------------------------------ |
-| `pool`                    | required        | A `pg` Pool                                            |
-| `concurrency`             | `4`             | Jobs run at the same time                              |
-| `pollIntervalMs`          | `1000`          | Pause between looks for work when idle, ±20 %          |
-| `leaseSeconds`            | `60`            | How long a job stays taken without a sign of life      |
-| `shutdownTimeoutMs`       | `7000`          | Wait for running jobs before aborting them             |
-| `shutdownGraceMs`         | `1000`          | Time to stop after an abort, on shutdown or timeout    |
-| `maintenanceIntervalMs`   | `15000`         | How often expired jobs are recovered and old ones gone |
-| `retention.completedDays` | `7`             | How long completed jobs are kept                       |
-| `retention.failedDays`    | `30`            | How long failed jobs are kept                          |
-| `logger`                  | none            | `info`, `warn` and `error`; `console` fits             |
-| `formatError`             | `name: message` | What is stored as the error of a job                   |
-| `onFailed`                | none            | Called when a job is set aside as failed               |
+| Option                    | Default         | Meaning                                                                   |
+| ------------------------- | --------------- | ------------------------------------------------------------------------- |
+| `pool`                    | required        | A `pg` Pool                                                               |
+| `concurrency`             | `4`             | Jobs run at the same time, besides handlers that ignored their time limit |
+| `pollIntervalMs`          | `1000`          | Pause between looks for work when idle, ±20 %                             |
+| `leaseSeconds`            | `60`            | How long a job stays taken without a sign of life                         |
+| `shutdownTimeoutMs`       | `7000`          | Wait for running jobs before aborting them                                |
+| `shutdownGraceMs`         | `1000`          | Time to stop after an abort, on shutdown or timeout                       |
+| `maintenanceIntervalMs`   | `15000`         | How often expired jobs are recovered and old ones gone                    |
+| `retention.completedDays` | `7`             | How long completed jobs are kept                                          |
+| `retention.failedDays`    | `30`            | How long failed jobs are kept                                             |
+| `logger`                  | none            | `info`, `warn` and `error`; `console` fits                                |
+| `formatError`             | `name: message` | What is stored as the error of a job                                      |
+| `onFailed`                | none            | Called when a job is set aside as failed                                  |
 
-A worker only takes the jobs it has a handler for. To keep a slow kind of job from holding up the rest, give it a worker of its own.
+A worker only takes the jobs it has a handler for. To keep a slow kind of job from holding up the rest, give it a worker of its own. Each worker then warns, at most once an hour for each name, about jobs of the others that are more than a minute overdue, since it cannot know that somebody else handles them.
+
+`retention` applies to every finished job in the database, whoever ran it. With several workers, the shortest one wins, so give them all the same.
 
 ### `defineJob(name, options)`
 
@@ -365,7 +367,7 @@ A worker only takes the jobs it has a handler for. To keep a slow kind of job fr
 | `runAt`     | now     | Earliest moment the job may run             |
 | `dedupeKey` | none    | One pending or running job per name and key |
 
-The payload is a JSON object.
+The payload is a JSON object. Declare its type with `type`, not with `interface`: TypeScript does not accept an interface where a JSON object is expected.
 
 ## Why not pg-boss?
 

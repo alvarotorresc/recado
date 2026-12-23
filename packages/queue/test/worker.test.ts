@@ -1497,6 +1497,8 @@ describeBothModes('createWorker', (ctx: DatabaseContext) => {
       await waitFor(() => sent(SCHEDULE_READ) >= passes + 4);
 
       expect(await jobs()).toEqual([]);
+      // Said once, or a schedule that no live worker fires would go unnoticed.
+      expect(worker.logger.of('Not firing the schedule "yearly"')).toHaveLength(1);
     });
 
     it('should fire the others when one fails, and try that one less often', async () => {

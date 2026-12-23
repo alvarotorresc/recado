@@ -30,6 +30,11 @@ describe('public interface', () => {
       });
       // @ts-expect-error the payload does not match the definition
       worker.schedule('b', '0 0 * * *', { timezone: 'UTC' }, job, { id: 1 });
+      // @ts-expect-error the job needs a payload, so it cannot be left out
+      worker.schedule('c', '0 0 * * *', { timezone: 'UTC' }, job);
+      worker.schedule('d', '0 0 * * *', { timezone: 'UTC' }, recado.defineJob('d'));
+      const optional = recado.defineJob<{ id?: string }>('e');
+      worker.schedule('e', '0 0 * * *', { timezone: 'UTC' }, optional);
     };
 
     expectTypeOf(check).toBeFunction();
