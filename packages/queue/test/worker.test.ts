@@ -589,6 +589,27 @@ describeBothModes('createWorker', (ctx: DatabaseContext) => {
   });
 
   describe('running jobs', () => {
+    it('should renew the lease before starting when the claim was answered late', async () => {
+      const { pool, answered } = countingPool();
+      const worker = newWorker({ pool, leaseSeconds: 6 });
+      // The lease starts when the claim is run, and over a third of it goes by in the answer.
+      await injectFault(
+        'UPDATE',
+        `OLD.state = 'pending' AND NEW.state = 'running'`,
+        'PERFORM pg_sleep(2.5);',
+      );
+      let renewals = -1;
+      worker.handle(work, async () => {
+        renewals = answered('SET locked_until');
+      });
+      await add();
+
+      await worker.start();
+
+      await waitForCount('completed', 1);
+      expect(renewals).toBe(1);
+    });
+
     it('should run a job enqueued in a transaction only if it commits', async () => {
       const seen: number[] = [];
       const worker = newWorker();

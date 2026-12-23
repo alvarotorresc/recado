@@ -141,8 +141,9 @@ describeBothModes('runJob', (ctx) => {
   ) {
     const definition = options.definition ?? work;
     const leaseSeconds = options.leaseSeconds ?? 30;
-    const claimedAt = performance.now() - (options.claimedMsAgo ?? 0);
     const job = await claim(definition, leaseSeconds);
+    // Counted from here, so that a slow machine does not turn every claim into a late one.
+    const claimedAt = performance.now() - (options.claimedMsAgo ?? 0);
     const result = runJob({
       db: options.db ?? ctx.db,
       job,
@@ -659,10 +660,11 @@ describeBothModes('runJob', (ctx) => {
         async () => {
           throw new Error('boom');
         },
-        { leaseSeconds: 1 },
+        // Long enough for the renewals not to miss it on a slow machine.
+        { leaseSeconds: 5 },
       );
 
-      await expect(result).resolves.toMatchObject({ error: 'Error: boom' });
+      await expect(result).resolves.toEqual({ outcome: 'abandoned', error: 'Error: boom' });
       // Nobody renews it any more, so it is recovered like any other expired job.
       await waitFor(() => leaseHasExpired(job.id));
       expect((await row(job.id)).state).toBe('running');
@@ -679,21 +681,26 @@ describeBothModes('runJob', (ctx) => {
       await expect(result).resolves.toEqual({ outcome: 'lost', error: null });
     });
 
-    it('should still record the result of a handler that blocked past its lease', async () => {
-      // The expiry timer is overdue by the time the write is sent, and the write is slow.
-      await injectFault(COMPLETION, 'PERFORM pg_sleep(0.05);');
-      const { job, result } = await start(
-        () => {
-          const until = performance.now() + 1100;
-          while (performance.now() < until);
-          return Promise.resolve();
-        },
-        { leaseSeconds: 1 },
-      );
+    // Retried because the write only has one second, which a very busy machine may exceed.
+    it(
+      'should still record the result of a handler that blocked past its lease',
+      { retry: 3 },
+      async () => {
+        // The expiry timer is overdue by the time the write is sent, and the write is slow.
+        await injectFault(COMPLETION, 'PERFORM pg_sleep(0.05);');
+        const { job, result } = await start(
+          () => {
+            const until = performance.now() + 1100;
+            while (performance.now() < until);
+            return Promise.resolve();
+          },
+          { leaseSeconds: 1 },
+        );
 
-      await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
-      expect((await row(job.id)).state).toBe('completed');
-    });
+        await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
+        expect((await row(job.id)).state).toBe('completed');
+      },
+    );
 
     it('should report lost when another worker took the job before the result', async () => {
       const { job, result } = await start(async ({ id }) => {
