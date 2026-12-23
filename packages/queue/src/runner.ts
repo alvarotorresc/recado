@@ -40,10 +40,16 @@ export class JobAbortedError extends QueueError {
   }
 }
 
+const RENEWALS_PER_LEASE = 3;
 const FIRST_RETRY_PAUSE_MS = 50;
 const MAX_RETRY_PAUSE_MS = 1000;
 /** A result is given at least this long to be written, however little lease is left. */
 const MIN_WRITE_MS = 1000;
+/**
+ * Leases a result is insisted on for while the database renews the job and yet rejects the
+ * result. Without a limit, one that can never be stored would hold the job for good.
+ */
+const MAX_WRITE_LEASES = 3;
 /** How often a pending write checks whether it is still worth waiting for. */
 const WRITE_CHECK_MS = 50;
 
@@ -55,12 +61,15 @@ const WRITE_CHECK_MS = 50;
  *   handler may return early because of it, and recording that as completed would lose the
  *   work without a trace. A timeout counts as a failure and a shutdown releases the job.
  * - `lost`: the lease is gone, so nothing is written and the job belongs to whoever takes it.
- * - `abandoned`: the shutdown could not wait any longer. The row stays `running` and is
- *   recovered once its lease expires, so no other worker starts it while it may be alive.
+ * - `abandoned`: the shutdown could not wait any longer, or the database kept rejecting the
+ *   result. The row stays `running` and is recovered once its lease expires, so no other
+ *   worker starts it while it may be alive.
  */
 export async function runJob(input: {
   db: SqlExecutor;
   job: ClaimedJob;
+  /** `performance.now()` from before the claim was sent, which is when the lease starts. */
+  claimedAt: number;
   definition: JobDefinition<JsonObject>;
   handler: JobHandler<JsonObject>;
   leaseSeconds: number;
@@ -75,12 +84,33 @@ export async function runJob(input: {
   const log = harmless(input.logger);
   const format = (error: unknown): string => {
     try {
-      return input.formatError(error);
+      const text: unknown = input.formatError(error);
+      // `(error) => (error as Error).message` type checks and gives undefined for a string.
+      if (typeof text !== 'string') throw new TypeError('formatError did not return a string.');
+      return text;
     } catch (formattingError) {
       log.error('Could not format the error of a job.', { ...about, error: formattingError });
       return 'Error: the error could not be formatted.';
     }
   };
+
+  // The answer to the claim may have come late, with the lease nearly or already over and
+  // the job on its way to another worker. It is only started with a lease known to be alive.
+  const leaseMs = input.leaseSeconds * 1000;
+  let leasedAt = input.claimedAt;
+  if (performance.now() - leasedAt > leaseMs / RENEWALS_PER_LEASE) {
+    leasedAt = performance.now();
+    const held = await renewLease(db, { ...ref, leaseSeconds: input.leaseSeconds }).catch(
+      (error: unknown) => {
+        log.warn('Could not renew the lease of a job.', { ...about, error });
+        return false;
+      },
+    );
+    if (!held || performance.now() - leasedAt >= leaseMs) {
+      log.warn('Lost the lease of a job before starting it.', about);
+      return { outcome: 'lost', error: null };
+    }
+  }
 
   // Aborting twice does nothing, so the first cause stays as the reason.
   const controller = new AbortController();
@@ -99,7 +129,7 @@ export async function runJob(input: {
   };
   shutdown.addEventListener('abort', onShutdown, { once: true });
 
-  const lease = keepLease(db, ref, input.leaseSeconds, (error) => {
+  const lease = keepLease(db, ref, input.leaseSeconds, leasedAt, (error) => {
     log.warn('Could not renew the lease of a job.', { ...about, error });
   });
   lease.lost.addEventListener('abort', () => {
@@ -185,6 +215,7 @@ export async function runJob(input: {
     const giveUpAt = () =>
       Math.min(
         lease.expiresAt(),
+        startedAt + MAX_WRITE_LEASES * leaseMs,
         shutdownAt === undefined ? Infinity : Math.max(shutdownAt, startedAt) + graceMs,
       );
     const outcome = await persist(
@@ -209,7 +240,7 @@ export async function runJob(input: {
 }
 
 /**
- * Renews the lease every third of its length, one renewal at a time, until stopped or
+ * Renews the lease several times over its length, one renewal at a time, until stopped or
  * lost. Expiry is watched separately on the monotonic clock, because a renewal sent to an
  * unresponsive database may never return.
  */
@@ -217,13 +248,14 @@ function keepLease(
   db: SqlExecutor,
   ref: JobRef,
   leaseSeconds: number,
+  leasedAt: number,
   onError: (error: unknown) => void,
 ) {
   const leaseMs = leaseSeconds * 1000;
-  const intervalMs = leaseMs / 3;
+  const intervalMs = leaseMs / RENEWALS_PER_LEASE;
   const retryMs = Math.min(leaseMs / 10, MAX_RETRY_PAUSE_MS);
   const lost = new AbortController();
-  let expiresAt = performance.now() + leaseMs;
+  let expiresAt = leasedAt + leaseMs;
   let stopped = false;
   let renewal: NodeJS.Timeout | undefined;
   let expiry: NodeJS.Timeout | undefined;
@@ -265,7 +297,7 @@ function keepLease(
   };
 
   watchExpiry();
-  schedule(intervalMs);
+  schedule(Math.max(0, leasedAt + intervalMs - performance.now()));
 
   return { lost: lost.signal, expiresAt: () => expiresAt, stop };
 }

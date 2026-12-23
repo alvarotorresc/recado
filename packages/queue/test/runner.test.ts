@@ -135,14 +135,18 @@ describeBothModes('runJob', (ctx) => {
       logger?: Logger;
       formatError?: (error: unknown) => string;
       db?: SqlExecutor;
+      /** How long ago the claim was sent. */
+      claimedMsAgo?: number;
     } = {},
   ) {
     const definition = options.definition ?? work;
     const leaseSeconds = options.leaseSeconds ?? 30;
+    const claimedAt = performance.now() - (options.claimedMsAgo ?? 0);
     const job = await claim(definition, leaseSeconds);
     const result = runJob({
       db: options.db ?? ctx.db,
       job,
+      claimedAt,
       definition,
       handler,
       leaseSeconds,
@@ -324,6 +328,24 @@ describeBothModes('runJob', (ctx) => {
       expect((await row(job.id)).lastError).toBe('Error: the error could not be formatted.');
     });
 
+    it('should still record the failure when the formatter does not return a string', async () => {
+      const logger = recorder();
+      const { job, result } = await start(
+        async () => {
+          // eslint-disable-next-line @typescript-eslint/only-throw-error -- it is the point.
+          throw 'boom';
+        },
+        { definition: once, logger, formatError: (error) => (error as Error).message },
+      );
+
+      await expect(result).resolves.toMatchObject({ outcome: 'failed' });
+      expect(await row(job.id)).toMatchObject({
+        state: 'failed',
+        lastError: 'Error: the error could not be formatted.',
+      });
+      expect(logger.has('Could not format the error')).toBe(true);
+    });
+
     it('should not let a broken logger change the outcome', async () => {
       const broken = () => {
         throw new Error('broken logger');
@@ -384,6 +406,56 @@ describeBothModes('runJob', (ctx) => {
       expect(taken).toEqual([]);
       expect(executions).toBe(1);
       expect((await row(job.id)).attempts).toBe(1);
+    });
+
+    it('should renew before starting when the answer to the claim came late', async () => {
+      const events: string[] = [];
+      const { result } = await start(
+        async () => {
+          events.push('started');
+        },
+        {
+          claimedMsAgo: 20_000,
+          db: {
+            query: (sql, params) => {
+              events.push(sql.includes('SET locked_until') ? 'renewed' : 'result');
+              return ctx.db.query(sql, params);
+            },
+          },
+        },
+      );
+
+      await expect(result).resolves.toEqual({ outcome: 'completed', error: null });
+      expect(events).toEqual(['renewed', 'started', 'result']);
+    });
+
+    it('should not start a job taken by another while the claim was being answered', async () => {
+      let started = false;
+      const job = await claim();
+      await ctx.adminPool.query(
+        `UPDATE queue.jobs SET locked_until = now() - interval '1 second' WHERE id = $1`,
+        [job.id],
+      );
+      await reapExpired(ctx.db, { limit: 10 });
+
+      const result = await runJob({
+        db: ctx.db,
+        job,
+        claimedAt: performance.now() - 31_000,
+        definition: work,
+        handler: async () => {
+          started = true;
+        },
+        leaseSeconds: 30,
+        graceMs: 200,
+        shutdown: new AbortController().signal,
+        logger: recorder(),
+        formatError,
+      });
+
+      expect(result).toEqual({ outcome: 'lost', error: null });
+      expect(started).toBe(false);
+      expect((await row(job.id)).state).toBe('pending');
     });
 
     it('should never have two renewals in flight', async () => {
@@ -546,7 +618,7 @@ describeBothModes('runJob', (ctx) => {
       const logger = recorder();
       const { job, result } = await start(async () => {}, { leaseSeconds: 3, logger });
       const first = (await row(job.id)).lockedUntil!.getTime();
-      await waitFor(async () => (await row(job.id)).lockedUntil!.getTime() > first + 4500, {
+      await waitFor(async () => (await row(job.id)).lockedUntil!.getTime() > first + 3500, {
         timeoutMs: 60_000,
       });
       await restore();
@@ -579,6 +651,21 @@ describeBothModes('runJob', (ctx) => {
       await expect(result).resolves.toEqual({ outcome: 'lost', error: null });
       expect(performance.now() - startedAt).toBeGreaterThanOrEqual(990);
       expect(await row(job.id)).toMatchObject({ state: 'running' });
+    });
+
+    it('should let go of the job when only its result is rejected, again and again', async () => {
+      await injectFault(HAND_BACK);
+      const { job, result } = await start(
+        async () => {
+          throw new Error('boom');
+        },
+        { leaseSeconds: 1 },
+      );
+
+      await expect(result).resolves.toMatchObject({ error: 'Error: boom' });
+      // Nobody renews it any more, so it is recovered like any other expired job.
+      await waitFor(() => leaseHasExpired(job.id));
+      expect((await row(job.id)).state).toBe('running');
     });
 
     it('should stop waiting for a write that hangs when the lease ends', async () => {

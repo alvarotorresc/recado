@@ -177,13 +177,7 @@ await retryJob(db, id); // 'retried' | 'deduplicated' | 'not_failed' | 'not_foun
 
 `retryJob` gives a failed job all its attempts again. It answers `deduplicated` when another job with the same `dedupeKey` is pending or running.
 
-Call it outside a transaction, or behind a savepoint. If another transaction takes the key while `retryJob` is running, it still returns `deduplicated`, but Postgres has already aborted the transaction you called it in: later statements fail, and `COMMIT` rolls everything back without raising an error.
-
-```ts
-await client.query('SAVEPOINT retry');
-const result = await retryJob(fromPg(client), id);
-if (result === 'deduplicated') await client.query('ROLLBACK TO SAVEPOINT retry');
-```
+It can be called inside a transaction, which stays usable whatever the answer. From SQL it is `SELECT queue.retry_job(id)`.
 
 ## Duplicates and data that changes
 

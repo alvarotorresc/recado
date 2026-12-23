@@ -90,5 +90,31 @@ $$;
 REVOKE ALL ON FUNCTION queue.enqueue(text, jsonb, timestamptz, text, integer, timestamptz)
   FROM PUBLIC;
 
+-- Puts a failed job back in the queue with all its attempts. Callable from plain SQL.
+-- The result is 'retried', 'deduplicated' (another job with its key is pending or running),
+-- 'not_failed' or 'not_found'. The handled violation only undoes this function: the
+-- transaction it is called in stays usable.
+CREATE OR REPLACE FUNCTION queue.retry_job(p_id bigint)
+RETURNS text
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  UPDATE queue.jobs
+  SET state = 'pending', attempts = 0, run_at = now(), finished_at = NULL, updated_at = now()
+  WHERE id = p_id AND state = 'failed';
+  IF FOUND THEN
+    RETURN 'retried';
+  END IF;
+
+  PERFORM 1 FROM queue.jobs WHERE id = p_id;
+  RETURN CASE WHEN FOUND THEN 'not_failed' ELSE 'not_found' END;
+EXCEPTION WHEN unique_violation THEN
+  RETURN 'deduplicated';
+END;
+$$;
+
+REVOKE ALL ON FUNCTION queue.retry_job(bigint) FROM PUBLIC;
+
 -- Keeps the version of a newer installation when the migrations are replayed.
 INSERT INTO queue.meta (version) VALUES (1) ON CONFLICT DO NOTHING;

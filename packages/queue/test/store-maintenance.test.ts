@@ -349,42 +349,30 @@ describeBothModes('retryJob', (ctx) => {
     },
   );
 
-  const drivers: [string, (db: SqlExecutor) => SqlExecutor][] = [
-    ['pg', (db) => db],
-    [
-      // Prisma wraps the database error and keeps the SQLSTATE in `meta.code`.
-      'Prisma',
-      (db) => ({
-        query: <Row extends object>(sql: string, params?: readonly unknown[]) =>
-          db.query<Row>(sql, params).catch((error: { code: string }) => {
-            throw Object.assign(new Error('Raw query failed'), {
-              code: 'P2010',
-              meta: { code: error.code },
-            });
-          }),
-      }),
-    ],
-  ];
+  it('should keep the transaction usable when the key is taken while it runs', async () => {
+    const id = await failed('k');
+    const other = await ctx.pool.connect();
+    const caller = await ctx.pool.connect();
+    try {
+      await other.query('BEGIN');
+      // Not committed yet, so only the unique index can see it.
+      await enqueue(fromPg(other), job, {}, { dedupeKey: 'k' });
+      await caller.query('BEGIN');
+      await enqueue(fromPg(caller), job, { from: 'caller' });
+      const outcome = retryJob(fromPg(caller), id);
+      await waitForABlockedQuery(ctx);
+      await other.query('COMMIT');
 
-  it.each(drivers)(
-    'should report a duplicate with %s errors when the key is taken while it runs',
-    async (_driver, wrap) => {
-      const id = await failed('k');
-      const other = await ctx.pool.connect();
-      try {
-        await other.query('BEGIN');
-        // Not committed yet, so only the unique index can see it.
-        await enqueue(fromPg(other), job, {}, { dedupeKey: 'k' });
-        const outcome = retryJob(wrap(ctx.db), id);
-        await waitForABlockedQuery(ctx);
-        await other.query('COMMIT');
-
-        expect(await outcome).toBe('deduplicated');
-      } finally {
-        other.release(true);
-      }
-    },
-  );
+      expect(await outcome).toBe('deduplicated');
+      expect((await caller.query('COMMIT')).command).toBe('COMMIT');
+    } finally {
+      other.release(true);
+      caller.release(true);
+    }
+    expect(await getJob(ctx.db, id)).toMatchObject({ state: 'failed', attempts: 10 });
+    // What the caller had written before is there too.
+    expect(await ids(ctx)).toHaveLength(3);
+  });
 
   it('should report one retry when two connections retry the same job', async () => {
     const id = await failed('k');

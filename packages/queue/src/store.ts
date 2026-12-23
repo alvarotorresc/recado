@@ -144,25 +144,7 @@ const STATS_SQL = `
   GROUP BY name, state
   ORDER BY name, state`;
 
-// The key check answers the ordinary "key already in use" case without raising an error,
-// which would abort the caller's transaction. The unique index still covers the race.
-const KEY_TAKEN = `EXISTS (
-  SELECT 1 FROM queue.jobs AS other
-  WHERE other.name = jobs.name AND other.dedupe_key = jobs.dedupe_key
-    AND other.state IN ('pending', 'running')
-)`;
-
-const RETRY_SQL = `
-  WITH retried AS (
-    UPDATE queue.jobs AS jobs
-    SET state = 'pending', attempts = 0, run_at = now(), finished_at = NULL, updated_at = now()
-    WHERE jobs.id = $1::text::bigint AND jobs.state = 'failed' AND NOT ${KEY_TAKEN}
-    RETURNING jobs.id
-  )
-  SELECT EXISTS (SELECT 1 FROM retried) AS retried,
-    jobs.state = 'failed' AND ${KEY_TAKEN} AS taken
-  FROM queue.jobs AS jobs
-  WHERE jobs.id = $1::text::bigint`;
+const RETRY_SQL = `SELECT queue.retry_job($1::text::bigint) AS outcome`;
 
 /** Takes up to `limit` due jobs of the given names, oldest first, and counts the attempt. */
 export async function claimJobs(
@@ -297,22 +279,10 @@ export async function retryJob(
   if (!isJobId(id)) {
     return 'not_found';
   }
-  try {
-    const { rows } = await db.query<{ retried: boolean; taken: boolean }>(RETRY_SQL, [id]);
-    const row = rows[0];
-    if (!row) {
-      return 'not_found';
-    }
-    if (row.retried) {
-      return 'retried';
-    }
-    return row.taken ? 'deduplicated' : 'not_failed';
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      return 'deduplicated';
-    }
-    throw error;
-  }
+  const { rows } = await db.query<{
+    outcome: 'retried' | 'deduplicated' | 'not_failed' | 'not_found';
+  }>(RETRY_SQL, [id]);
+  return rows[0]!.outcome;
 }
 
 // Checked here because a rejected cast would abort the caller's transaction.
@@ -325,10 +295,4 @@ function isJobId(id: string): boolean {
 function clipError(error: string): string {
   const clipped = new RegExp(`^.{0,${MAX_ERROR_CHARACTERS}}`, 'su');
   return clipped.exec(error.replaceAll('\0', ''))?.[0] ?? '';
-}
-
-// `pg` puts the SQLSTATE in `code`; Prisma puts it in `meta.code`.
-function isUniqueViolation(error: unknown): boolean {
-  const { code, meta } = (error ?? {}) as { code?: unknown; meta?: { code?: unknown } };
-  return code === '23505' || meta?.code === '23505';
 }

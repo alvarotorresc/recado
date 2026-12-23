@@ -50,8 +50,10 @@ export function defineJob<P extends JsonObject = JsonObject>(
     throw new ConfigurationError(`Job "${name}": maxAttempts must be a positive integer.`);
   }
   for (const [option, value] of Object.entries({ retryBaseSeconds, retryCapSeconds })) {
-    if (!Number.isFinite(value) || value < 0) {
-      throw new ConfigurationError(`Job "${name}": ${option} must be zero or more.`);
+    if (!(value >= 0 && value <= MAX_INTEGER)) {
+      throw new ConfigurationError(
+        `Job "${name}": ${option} must be a number of seconds from 0 to ${MAX_INTEGER}.`,
+      );
     }
   }
   if (!(timeoutSeconds > 0 && timeoutSeconds <= MAX_TIMEOUT_SECONDS)) {

@@ -88,12 +88,14 @@ const ACCESS_SQL = `
     ON c.relnamespace = n.oid AND c.relname = needed.relation AND c.relkind IN ('r', 'p')
 `;
 
-// NULL when the function does not exist.
-const ENQUEUE_ACCESS_SQL = `
-  SELECT bool_and(has_function_privilege(p.oid, 'EXECUTE')) AS granted
-  FROM pg_proc p
-  JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE n.nspname = 'queue' AND p.proname = 'enqueue'
+// `granted` is NULL when the function does not exist.
+const FUNCTIONS_SQL = `
+  SELECT needed.name, bool_and(has_function_privilege(p.oid, 'EXECUTE')) AS granted
+  FROM (VALUES ('enqueue'), ('retry_job')) AS needed (name)
+  LEFT JOIN pg_namespace n ON n.nspname = 'queue'
+  LEFT JOIN pg_proc p ON p.pronamespace = n.oid AND p.proname = needed.name
+  GROUP BY needed.name
+  ORDER BY needed.name
 `;
 
 interface AccessRow {
@@ -106,6 +108,11 @@ interface AccessRow {
   hidden: boolean;
 }
 
+interface FunctionRow {
+  name: string;
+  granted: boolean | null;
+}
+
 const APPLY = 'to your migrations and apply them';
 
 function incomplete(object: string): InstallationError {
@@ -115,7 +122,7 @@ function incomplete(object: string): InstallationError {
   );
 }
 
-function assertAccess(rows: AccessRow[], canEnqueue: boolean): void {
+function assertAccess(rows: AccessRow[], functions: FunctionRow[]): void {
   const role = rows[0]?.role;
   const missing = rows
     .filter((row) => !row.granted)
@@ -123,8 +130,8 @@ function assertAccess(rows: AccessRow[], canEnqueue: boolean): void {
   if (rows.some((row) => !row.usage)) {
     missing.unshift('USAGE on schema queue');
   }
-  if (!canEnqueue) {
-    missing.push('EXECUTE on queue.enqueue');
+  for (const { name, granted } of functions) {
+    if (granted === false) missing.push(`EXECUTE on queue.${name}`);
   }
   if (missing.length > 0) {
     throw new InstallationError(
@@ -150,8 +157,7 @@ function assertAccess(rows: AccessRow[], canEnqueue: boolean): void {
  */
 export async function checkInstallation(db: SqlExecutor): Promise<void> {
   const { rows } = await db.query<AccessRow>(ACCESS_SQL);
-  const enqueue = await db.query<{ granted: boolean | null }>(ENQUEUE_ACCESS_SQL);
-  const enqueueGranted = enqueue.rows[0]?.granted ?? null;
+  const { rows: functions } = await db.query<FunctionRow>(FUNCTIONS_SQL);
 
   const meta = rows.filter((row) => row.relation === 'meta');
   if (meta.some((row) => !row.present)) {
@@ -163,7 +169,7 @@ export async function checkInstallation(db: SqlExecutor): Promise<void> {
   if (meta.some((row) => !row.usage || !row.granted || row.hidden)) {
     assertAccess(
       rows.filter((row) => row.present),
-      enqueueGranted !== false,
+      functions,
     );
   }
 
@@ -190,8 +196,9 @@ export async function checkInstallation(db: SqlExecutor): Promise<void> {
   if (absent) {
     throw incomplete(`table queue.${absent.relation}`);
   }
-  if (enqueueGranted === null) {
-    throw incomplete('function queue.enqueue');
+  const missing = functions.find(({ granted }) => granted === null);
+  if (missing) {
+    throw incomplete(`function queue.${missing.name}`);
   }
-  assertAccess(rows, enqueueGranted);
+  assertAccess(rows, functions);
 }

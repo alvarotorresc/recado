@@ -239,6 +239,7 @@ export function createWorker(options: WorkerOptions): Worker {
     claimDue = false;
     clearTimeout(claimTimer);
     const limit = concurrency - busy;
+    const claimedAt = performance.now();
     let jobs: ClaimedJob[];
     try {
       jobs = await claimJobs(db, {
@@ -261,13 +262,13 @@ export function createWorker(options: WorkerOptions): Worker {
       await handBack(jobs);
       return;
     }
-    jobs.forEach(run);
+    for (const job of jobs) run(job, claimedAt);
     // A full answer means there is probably more: ask again as soon as there is room.
     if (jobs.length === limit) claim();
     else claimLater(jittered(pollIntervalMs));
   };
 
-  const run = (job: ClaimedJob) => {
+  const run = (job: ClaimedJob, claimedAt: number) => {
     // Only names with a handler are claimed.
     const { definition, handler } = handlers.get(job.name)!;
     busy += 1;
@@ -275,6 +276,7 @@ export function createWorker(options: WorkerOptions): Worker {
       runJob({
         db,
         job,
+        claimedAt,
         definition,
         handler,
         leaseSeconds: settings.leaseSeconds,

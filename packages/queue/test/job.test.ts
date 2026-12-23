@@ -37,6 +37,9 @@ describe('defineJob', () => {
     { maxAttempts: 1.5 },
     { retryBaseSeconds: -1 },
     { retryCapSeconds: Number.POSITIVE_INFINITY },
+    { retryBaseSeconds: Number.NaN },
+    // Added to a date, it would be beyond any timestamp of Postgres.
+    { retryCapSeconds: 1e14 },
     { timeoutSeconds: 0 },
     { timeoutSeconds: Number.NaN },
     { timeoutSeconds: 3_000_000 },
