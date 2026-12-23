@@ -1,0 +1,19 @@
+// Client used by test/prisma.test.ts, which generates it when it runs.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../.generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A table of the application, to see that a job commits and rolls back with its data.
+// The queue schema is deliberately not declared.
+model Notice {
+  id   Int    @id @default(autoincrement())
+  text String
+
+  @@map("notices")
+}

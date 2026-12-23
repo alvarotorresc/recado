@@ -1,0 +1,11 @@
+# A throwaway Postgres for the example, with the queue schema applied on first start.
+name: recado-example
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '127.0.0.1:54329:5432'
+    volumes:
+      - ../../packages/queue/sql/0001_init.sql:/docker-entrypoint-initdb.d/0001_init.sql:ro

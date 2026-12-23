@@ -12,3 +12,8 @@ ignoredBuiltDependencies:
   - cpu-features
   - protobufjs
   - ssh2
+
+# Patched versions of what the Prisma CLI pins. It is only used by the tests.
+overrides:
+  '@prisma/config>deepmerge-ts': ^8.0.0
+  '@prisma/config>effect': ^3.22.1
