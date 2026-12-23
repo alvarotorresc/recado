@@ -11,8 +11,8 @@ import { waitFor } from '../test/support/wait.js';
 const quick = process.argv.includes('--quick');
 const ROUNDS = quick ? 1 : 5;
 /** Fewer with less concurrency, so that every round takes a similar time. */
-const jobsFor = (concurrency: number) => (quick ? 30 : 600) * concurrency;
-const TRANSACTIONS = quick ? 200 : 5000;
+const jobsFor = (concurrency: number) => (quick ? 30 : 3000) * concurrency;
+const TRANSACTIONS = quick ? 200 : 20_000;
 const DELAY_SAMPLES = quick ? 10 : 100;
 const CONCURRENCIES = [1, 4, 16];
 const PRODUCERS = [1, 8];
