@@ -59,12 +59,12 @@
     "pg": "^8.11.0"
   },
   "dependencies": {
+    "@types/pg": "^8.23.1",
     "croner": "^11.2.0"
   },
   "devDependencies": {
     "@prisma/client": "~6.19.3",
     "@types/node": "^22.20.8",
-    "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
     "pg-boss": "^12.43.0",
     "prisma": "~6.19.3",

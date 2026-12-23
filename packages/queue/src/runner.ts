@@ -4,6 +4,7 @@ import { retryDelaySeconds } from './backoff.js';
 import { PermanentError, QueueError } from './errors.js';
 import type { SqlExecutor } from './executor.js';
 import type { JobDefinition, JsonObject } from './job.js';
+import { harmless } from './logger.js';
 import { completeJob, failJob, releaseJob, renewLease } from './store.js';
 import type { ClaimedJob, JobRef, Logger } from './types.js';
 
@@ -42,7 +43,7 @@ export class JobAbortedError extends QueueError {
 const FIRST_RETRY_PAUSE_MS = 50;
 const MAX_RETRY_PAUSE_MS = 1000;
 /** A result is given at least this long to be written, however little lease is left. */
-const MIN_WRITE_MS = 500;
+const MIN_WRITE_MS = 1000;
 /** How often a pending write checks whether it is still worth waiting for. */
 const WRITE_CHECK_MS = 50;
 
@@ -310,16 +311,4 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<{ value: T } 
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** A logger that throws must not change what happens to a job. */
-function harmless(logger: Logger): Logger {
-  const guard = (level: keyof Logger) => (message: string, context?: Record<string, unknown>) => {
-    try {
-      logger[level](message, context);
-    } catch {
-      // There is nowhere left to report it.
-    }
-  };
-  return { info: guard('info'), warn: guard('warn'), error: guard('error') };
 }

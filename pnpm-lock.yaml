@@ -50,6 +50,9 @@ importers:
 
   packages/queue:
     dependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       croner:
         specifier: ^11.2.0
         version: 11.2.0
@@ -60,9 +63,6 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
