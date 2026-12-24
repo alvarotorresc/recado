@@ -128,6 +128,11 @@ describe('POST /v1/notifications', () => {
       { userRef: 'ana', push: { title: 'x', data: { x: 'x'.repeat(3000) } } },
     ],
     ['an address that is not one', { email: { ...email, to: 'ana' } }],
+    ['a reply address that is not one', { email: { ...email, replyTo: 'eva' } }],
+    [
+      'two lines in the reply address',
+      { email: { ...email, replyTo: 'eva@x.example\r\nBcc: ana@x.example' } },
+    ],
     ['two lines in the subject', { email: { ...email, subject: 'x\r\nBcc: eva@x.example' } }],
     ['an email without text', { email: { to: email.to, subject: 'x' } }],
     ['a fallback without email', { userRef: 'ana', push, fallback: { afterSeconds: 60 } }],
@@ -250,7 +255,8 @@ describe('devices', () => {
 
   it('should not store tokens, addresses or texts that can be read', async () => {
     await project.addPhone('ana', 'very-secret-token');
-    await project.notify({ type: 'x', userRef: 'ana', push, email });
+    const replyTo = 'eva@customer.example';
+    await project.notify({ type: 'x', userRef: 'ana', push, email: { ...email, replyTo } });
 
     for (const table of ['devices', 'notifications', 'deliveries', 'credentials']) {
       const { rows } = await h.pool.query(
@@ -258,7 +264,7 @@ describe('devices', () => {
       );
       const text: string = rows[0].dump;
       const dump = text + Buffer.from(text.replaceAll(/[^0-9a-f]/g, ''), 'hex').toString();
-      for (const secret of ['very-secret-token', email.to, push.title, 'brevo-api-key']) {
+      for (const secret of ['very-secret-token', email.to, replyTo, push.title, 'brevo-api-key']) {
         expect(dump).not.toContain(secret);
       }
     }
