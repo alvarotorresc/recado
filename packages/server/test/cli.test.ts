@@ -105,6 +105,36 @@ describe('recado-server', () => {
       JSON.stringify(config),
     );
     expect(stored).toMatchObject({ code: 0, stderr: '' });
+
+    const other = JSON.parse((await runCli(['vapid'])).stdout);
+    const mixed = await runCli(
+      ['credentials', 'set', 'shop', 'webpush'],
+      env,
+      JSON.stringify({ ...config, publicKey: other.publicKey }),
+    );
+    expect(mixed.code).toBe(1);
+    expect(mixed.stderr).toContain('does not belong');
+  });
+
+  it('should stop in time while a client keeps its connection busy', async () => {
+    const service = await startServer(env);
+    let busy = true;
+    const client = (async () => {
+      while (busy) {
+        await fetch(`${service.url}/healthz`).then(
+          (response) => response.text(),
+          () => new Promise((resolve) => setTimeout(resolve, 50)),
+        );
+      }
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const startedAt = performance.now();
+
+    expect(await service.end('SIGTERM')).toBe(0);
+
+    expect(performance.now() - startedAt).toBeLessThan(8000);
+    busy = false;
+    await client;
   });
 
   it('should say what is missing from the environment', async () => {

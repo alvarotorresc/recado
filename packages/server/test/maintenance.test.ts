@@ -71,8 +71,8 @@ describe('eraseOld', () => {
     await h.pool.query('UPDATE notify.projects SET content_hours = 1 WHERE id = $1', [strict.id]);
     await h.pool.query(
       `INSERT INTO notify.notifications (project_id, idempotency_key, request_hash, type, priority,
-         content_encrypted, status, expires_at, closed_at)
-       SELECT p.id, i::text, '', 'x', 'normal', '', 'sent', now(), now()
+         content_encrypted, status, ttl_seconds, expires_at, closed_at)
+       SELECT p.id, i::text, '', 'x', 'normal', '', 'sent', 60, now(), now()
        FROM notify.projects p, generate_series(1, 2500) AS i`,
     );
     await h.advance(2 * HOUR);

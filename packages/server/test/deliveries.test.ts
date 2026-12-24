@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { setCredentials } from '../src/projects.js';
+import { createBrowser } from './support/browser.js';
 import type { Outcome, PushMessage } from '../src/providers/provider.js';
 import {
   BREVO_CREDENTIALS,
@@ -117,6 +118,18 @@ describe('delivering', () => {
     expect(h.outbox).toHaveLength(1);
   });
 
+  it('should not try again before its time because the same job runs twice', async () => {
+    h.answer = () => down;
+    await project.notify({ type: 'x', email });
+    await h.pool.query(
+      `INSERT INTO queue.jobs (name, payload) SELECT name, payload FROM queue.jobs`,
+    );
+
+    expect(await h.run()).toBe(2);
+
+    expect(h.outbox).toHaveLength(1);
+  });
+
   it('should not send to a phone that has changed hands meanwhile', async () => {
     await project.addPhone('ana', 'phone');
     const id = await project.notify({ type: 'x', userRef: 'ana', push });
@@ -190,6 +203,17 @@ describe('failures', () => {
 
     expect(h.outbox).toEqual([]);
     expect((await project.read(id)).status).toBe('expired');
+  });
+
+  it('should keep trying for as long as the notification is worth it', async () => {
+    h.answer = () => down;
+    const id = await project.notify({ type: 'x', email, ttlSeconds: 7 * DAY });
+    await h.run();
+    await live(6 * DAY, 3600);
+    h.answer = () => sent;
+    await live(2 * 3600, 600);
+
+    expect((await project.read(id)).status).toBe('sent');
   });
 
   it('should wait as long as the provider asks', async () => {
@@ -267,6 +291,20 @@ describe('a provider in trouble', () => {
     expect(await pausedProviders()).toEqual([]);
   });
 
+  it('should start counting again once it works', async () => {
+    h.answer = () => down;
+    for (let index = 0; index < 5; index += 1) await project.notify({ type: 'x', email });
+    await h.run();
+    h.answer = () => sent;
+    await live(600);
+
+    h.answer = () => down;
+    await project.notify({ type: 'x', email });
+    await h.run();
+
+    expect(await pausedProviders()).toEqual([]);
+  });
+
   it('should be left alone for longer each time, and not because many fail together', async () => {
     h.answer = async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -303,6 +341,48 @@ describe('a provider in trouble', () => {
     await h.run();
 
     expect(destinations().sort()).toEqual(['ana@customer.example', 'phone']);
+  });
+
+  it('should not stop sending to browsers because one push service fails', async () => {
+    const browsers = Array.from({ length: 6 }, (_, index) => `https://push.example/${index}`);
+    for (const endpoint of browsers) {
+      const { subscription } = createBrowser(endpoint);
+      await project.request('PUT', '/v1/devices', {
+        userRef: 'ana',
+        provider: 'webpush',
+        subscription,
+      });
+    }
+    h.answer = () => ({ result: 'retry', code: 'network' });
+    await project.notify({ type: 'x', userRef: 'ana', push });
+    await h.run();
+
+    expect(h.outbox).toHaveLength(6);
+    expect(await pausedProviders()).toEqual([]);
+  });
+
+  it('should tell wrong Web Push keys from one browser that subscribed with others', async () => {
+    const refused: Outcome = { result: 'permanent', code: 'http_403', credentialsRefused: true };
+    const register = async (userRef: string) => {
+      const { subscription } = createBrowser(`https://push.example/${userRef}`);
+      await project.request('PUT', '/v1/devices', { userRef, provider: 'webpush', subscription });
+    };
+    await register('ana');
+    await register('eva');
+
+    h.answer = () => refused;
+    const waiting = await project.notify({ type: 'x', userRef: 'ana', push });
+    await h.run();
+    expect((await project.read(waiting)).status).toBe('pending');
+    expect(await pausedProviders()).toEqual(['webpush: http_403']);
+
+    h.answer = ({ to }) => (to.endsWith('eva') ? refused : sent);
+    await live(1200);
+    expect((await project.read(waiting)).status).toBe('sent');
+    const old = await project.notify({ type: 'x', userRef: 'eva', push });
+    await h.run();
+    expect((await project.read(old)).status).toBe('failed');
+    expect(await pausedProviders()).toEqual([]);
   });
 
   it('should keep the messages until wrong credentials are fixed', async () => {
@@ -467,6 +547,47 @@ describe('the fallback to email', () => {
     expect((h.outbox[0]!.message as PushMessage).ttlSeconds).toBeLessThanOrEqual(180);
   });
 
+  it('should wake up for the fallback when its moment has passed, not just before', async () => {
+    await project.addPhone('ana', 'phone');
+    await project.notify(urgent);
+    const { rows } = await h.pool.query(
+      `SELECT j.run_at > n.fallback_at AS after
+       FROM queue.jobs j, notify.notifications n WHERE j.name = 'notify.fall-back'`,
+    );
+
+    expect(rows).toEqual([{ after: true }]);
+  });
+
+  it('should take back an email that has not left when the confirmation comes late', async () => {
+    await project.addPhone('ana', 'phone');
+    h.answer = ({ provider }) => (provider === 'brevo' ? down : sent);
+    const id = await project.notify(urgent);
+    await h.run();
+    await h.advance(185);
+    await h.run();
+    const token = tokenOf();
+    h.outbox = [];
+    h.answer = () => sent;
+
+    await confirm(token);
+    await live(DAY, 3600);
+
+    expect(h.outbox).toEqual([]);
+    expect((await project.read(id)).status).toBe('sent');
+  });
+
+  it('should not say it was sent when nobody confirmed and the email failed', async () => {
+    await project.addPhone('ana', 'phone');
+    h.answer = ({ provider }) =>
+      provider === 'brevo' ? { result: 'permanent', code: 'http_400' } : sent;
+    const id = await project.notify(urgent);
+    await h.run();
+    await h.advance(185);
+    await h.run();
+
+    expect((await project.read(id)).status).toBe('failed');
+  });
+
   it('should either send the email or accept the confirmation when both come at once', async () => {
     for (let round = 0; round < 20; round += 1) {
       await h.reset();
@@ -479,9 +600,11 @@ describe('the fallback to email', () => {
       await Promise.all([h.run(), confirm(tokenOf()), confirm(tokenOf())]);
       await h.run();
 
-      const { status, fallback } = await project.read(id);
-      expect(status).toBe('sent');
-      expect(destinations()).toHaveLength(fallback === 'cancelled' ? 1 : 2);
+      // A confirmation that comes just after can still take back an email that has not left.
+      expect((await project.read(id)).status).toBe('sent');
+      const emails = (await deliveriesOf(id)).filter(({ provider }) => provider === 'brevo');
+      expect(emails.length).toBeLessThanOrEqual(1);
+      expect(destinations()).toHaveLength(emails[0]?.status === 'sent' ? 2 : 1);
     }
   });
 
@@ -520,6 +643,19 @@ describe('sending again', () => {
     expect(await resend(id)).toBe(409);
   });
 
+  it('should have the time it had at first, and no more each time', async () => {
+    h.answer = () => ({ result: 'permanent', code: 'http_400' });
+    const id = await project.notify({ type: 'x', email, ttlSeconds: 600 });
+    await h.run();
+    for (let time = 0; time < 3; time += 1) {
+      await h.advance(12 * 3600);
+      await resend(id);
+      const { expiresAt } = await project.read(id);
+      expect(Date.parse(expiresAt as string) - Date.now()).toBeLessThanOrEqual(600_000);
+      await h.run();
+    }
+  });
+
   it('should only repeat the email once it has taken the place of the push', async () => {
     await project.addPhone('ana', 'phone');
     h.answer = ({ provider }) =>
@@ -533,7 +669,7 @@ describe('sending again', () => {
     });
     await h.run();
     await live(60, 20);
-    expect((await project.read(id)).status).toBe('expired');
+    expect((await project.read(id)).status).toBe('failed');
     h.outbox = [];
     h.answer = () => sent;
 

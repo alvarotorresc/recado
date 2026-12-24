@@ -127,8 +127,9 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
   app.post('/v1/notifications/batch', async (c) => {
     const { notifications } = check(batchSchema, await readJson(c.req));
     const results: object[] = [];
-    for (const { idempotencyKey: key, ...item } of notifications) {
+    for (const { idempotencyKey: givenKey, ...item } of notifications) {
       try {
+        const key = check(idempotencyKey, givenKey);
         const request = check(notificationSchema, item);
         const created = await transaction(pool, (client) =>
           createNotification(client, vault, c.get('projectId'), key, request),

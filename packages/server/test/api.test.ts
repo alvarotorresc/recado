@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createNotification } from '../src/notifications.js';
 import { issueKey, revokeKey } from '../src/projects.js';
 import { createBrowser } from './support/browser.js';
 import { createHarness, email, push, type Harness, type TestProject } from './support/harness.js';
@@ -164,6 +165,7 @@ describe('POST /v1/notifications/batch', () => {
         { idempotencyKey: 'b', type: 'x' },
         { idempotencyKey: 'taken', type: 'y', email },
         { idempotencyKey: 'a', type: 'x', email },
+        { type: 'x', email },
       ],
     });
 
@@ -174,6 +176,7 @@ describe('POST /v1/notifications/batch', () => {
       { error: { code: 'invalid_request' } },
       { error: { code: 'idempotency_conflict' } },
       { status: 'pending' },
+      { error: { code: 'invalid_request' } },
     ]);
     expect(results[3].id).toBe(results[0].id);
   });
@@ -269,6 +272,37 @@ describe('DELETE /v1/users/:userRef', () => {
       await count('notifications'),
       await count('deliveries'),
     ]).toEqual([1, 1, 2]);
+  });
+
+  it('should not let a notification that is being stored survive', async () => {
+    const client = await h.pool.connect();
+    await client.query('BEGIN');
+    await createNotification(client, h.vault, project.id, 'late', {
+      type: 'x',
+      userRef: 'ana',
+      email,
+    });
+    const erased = project.request('DELETE', '/v1/users/ana');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await client.query('COMMIT');
+    client.release();
+
+    expect((await erased).status).toBe(204);
+    expect(await count('notifications')).toBe(0);
+  });
+
+  it('should not deadlock with a delivery that finds the device gone', async () => {
+    for (let round = 0; round < 15; round += 1) {
+      await project.addPhone('ana');
+      await project.notify({ type: 'x', userRef: 'ana', push });
+      let erased: Promise<Response> | undefined;
+      h.answer = () => {
+        erased = project.request('DELETE', '/v1/users/ana');
+        return { result: 'permanent', code: 'unregistered', gone: true };
+      };
+      await h.run();
+      expect((await erased!).status).toBe(204);
+    }
   });
 
   it('should leave the jobs that were waiting with nothing to do', async () => {

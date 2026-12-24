@@ -3,8 +3,9 @@
 import { z } from 'zod';
 
 const MAX_PUSH_BYTES = 3000;
-// FCM refuses these keys, and the service uses the last three itself.
-const RESERVED_DATA_KEY = /^(from|message_type|collapse_key|google.*|gcm.*|title|body|recadoAck)$/;
+// FCM refuses these keys, and the service uses the last four itself.
+const RESERVED_DATA_KEY =
+  /^(from|message_type|collapse_key|google.*|gcm.*|title|body|channelId|recadoAck)$/;
 
 export const userRef = z.string().min(1).max(200);
 export const idempotencyKey = z.string().min(1).max(200);
@@ -97,7 +98,7 @@ export function ttlSecondsOf(request: { ttlSeconds?: number | undefined }): numb
 
 export const batchSchema = z.strictObject({
   // Each one is validated on its own, so that a wrong one does not hold back the rest.
-  notifications: z.array(z.looseObject({ idempotencyKey })).min(1).max(100),
+  notifications: z.array(z.looseObject({})).min(1).max(100),
 });
 
 const base64url = (bytes: number) =>

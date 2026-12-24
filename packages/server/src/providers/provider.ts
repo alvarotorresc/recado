@@ -15,6 +15,8 @@ export interface Outcome {
   retryAfterSeconds?: number;
   /** The device no longer exists and has to be forgotten. */
   gone?: boolean;
+  /** The credentials of the project may be the cause, or only this destination. */
+  credentialsRefused?: boolean;
 }
 
 export interface PushMessage {

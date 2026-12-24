@@ -17,6 +17,8 @@ import { createEndpointCheck, createWebPush } from './providers/webpush.js';
 
 /** Connections for the API and the bookkeeping of the queue, besides one for each job. */
 const SPARE_CONNECTIONS = 10;
+/** What a request may take to finish once the service is stopping. */
+const CLOSE_TIMEOUT_MS = 3000;
 
 export interface Service {
   port: number;
@@ -24,6 +26,14 @@ export interface Service {
   /** Undefined when the panel is off. */
   panelPort: number | undefined;
   stop: () => Promise<void>;
+}
+
+async function closeServer(server: Server): Promise<void> {
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+  server.closeIdleConnections();
+  const cut = setTimeout(() => server.closeAllConnections(), CLOSE_TIMEOUT_MS);
+  await closed;
+  clearTimeout(cut);
 }
 
 export async function startService(config: Config, logger: Logger): Promise<Service> {
@@ -62,17 +72,8 @@ export async function startService(config: Config, logger: Logger): Promise<Serv
   worker.schedule('notify-rescue', '*/5 * * * *', { timezone: 'UTC' }, rescue, {});
 
   const stop = async () => {
-    // First the doors, then the work in progress.
-    await Promise.all(
-      servers.map(
-        (server) =>
-          new Promise<void>((resolve) => {
-            server.close(() => resolve());
-            server.closeIdleConnections();
-          }),
-      ),
-    );
-    await worker.stop();
+    // Both at once: a client that keeps its connection busy must not hold the worker back.
+    await Promise.all([worker.stop(), ...servers.map(closeServer)]);
     await pool.end();
   };
 

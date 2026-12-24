@@ -107,7 +107,7 @@ Content-Type: application/json
 { "token": "<recadoAck>" }
 ```
 
-On Android the push arrives as data only, because a push that the system shows by itself does not wake the application up. The answer is always `204`, whether the token is real or not.
+On Android the push arrives as data only, with `title`, `body` and `channelId` among the data, because a push that the system shows by itself does not wake the application up. The answer is always `204`, whether the token is real or not.
 
 ## What it promises
 
@@ -121,14 +121,15 @@ On Android the push arrives as data only, because a push that the system shows b
 
 - **That the person sees it.** `sent` means that the provider accepted it. The phone may be off or have notifications disabled.
 - **Exactly once.** If the process dies after calling a provider and before writing it down, no provider can say whether the message went out. It is sent again: a repeated notification is a nuisance, and a lost one can matter. After the third time in doubt it is set aside as failed with the code `unknown`.
-- **One message for each fallback.** If the confirmation is lost on its way, both the push and the email arrive.
+- **One message for each fallback.** If the confirmation is lost on its way, both the push and the email arrive. With a fallback that went out and was never confirmed, the notification is `sent` only if the email was.
 - **Order** between notifications.
 
 ## When a provider fails
 
 - A passing failure is retried with growing waits, from 10 seconds to 1 hour, until the notification expires. `Retry-After` is obeyed. Only the destination that failed is retried.
-- After 5 failures in a row the provider is paused for that application, first for 1 minute and at most for 15. What waits is not lost, only delayed.
+- After 5 failures in a row Firebase or Brevo is paused for that application, first for 1 minute and at most for 15. What waits is not lost, only delayed.
 - Rejected or missing credentials also pause it, with an error in the log, until they are fixed or the notifications expire.
+- A browser whose push service refuses the keys of the application fails alone if other browsers accept them, as it subscribed with older ones.
 - A device that no longer exists is forgotten.
 - An address that bounces for good or complains is not written to again while the history is kept. For this, add a webhook in Brevo for transactional events, pointing at `https://<public address>/hooks/brevo/<project>` with the `webhookToken` as bearer token.
 - Emails have a daily limit for each application, 300 by default, counted in UTC. `normal` notifications can use 80 % of it; the rest is kept for the others. What does not fit waits for the next day.

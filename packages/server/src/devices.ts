@@ -2,6 +2,7 @@
 import type { Vault } from './crypto.js';
 import type { Queryable } from './database.js';
 import { deviceContext } from './deliveries.js';
+import { lockUser } from './notifications.js';
 import type { DeviceRequest } from './requests.js';
 
 /**
@@ -64,18 +65,22 @@ export async function forgetUser(
   projectId: string,
   userRef: string,
 ): Promise<void> {
-  // Devices first, so that a notification asked for meanwhile finds none.
+  await lockUser(client, projectId, userRef, 'exclusive');
+  // In the order everybody else takes them: a delivery holds its notification when it finds
+  // out that the device is gone.
+  await client.query(
+    `SELECT 1 FROM notify.notifications WHERE project_id = $1 AND user_ref = $2
+     ORDER BY id FOR UPDATE`,
+    [projectId, userRef],
+  );
   await client.query('DELETE FROM notify.devices WHERE project_id = $1 AND user_ref = $2', [
     projectId,
     userRef,
   ]);
-  await client.query(
-    `DELETE FROM notify.notifications WHERE id IN (
-       SELECT id FROM notify.notifications WHERE project_id = $1 AND user_ref = $2
-       ORDER BY id FOR UPDATE
-     )`,
-    [projectId, userRef],
-  );
+  await client.query('DELETE FROM notify.notifications WHERE project_id = $1 AND user_ref = $2', [
+    projectId,
+    userRef,
+  ]);
   await client.query('DELETE FROM notify.suppressions WHERE project_id = $1 AND user_ref = $2', [
     projectId,
     userRef,

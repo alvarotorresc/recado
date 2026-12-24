@@ -1,4 +1,5 @@
 // The applications that use the service, their keys and the credentials of their providers.
+import { createECDH } from 'node:crypto';
 import type pg from 'pg';
 import { setVapidDetails } from 'web-push';
 import { createApiKey, parseApiKey, sameBytes, type Vault } from './crypto.js';
@@ -97,6 +98,11 @@ export async function setCredentials(
   if (provider === 'webpush') {
     const { subject, publicKey, privateKey } = webpushConfig.parse(config);
     setVapidDetails(subject, publicKey, privateKey);
+    const pair = createECDH('prime256v1');
+    pair.setPrivateKey(privateKey, 'base64url');
+    if (!pair.getPublicKey().equals(Buffer.from(publicKey, 'base64url'))) {
+      throw new Error('The public key does not belong to the private key.');
+    }
   }
   await db.query(
     `INSERT INTO notify.credentials (project_id, provider, config_encrypted) VALUES ($1, $2, $3)

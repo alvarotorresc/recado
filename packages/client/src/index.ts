@@ -110,6 +110,24 @@ export class RecadoError extends Error {
 }
 
 const MAX_BATCH = 100;
+/** Below the 10 MB that the service accepts in one request. */
+const MAX_BATCH_BYTES = 8_000_000;
+
+function* inBatches(notifications: NotificationInput[]): Generator<NotificationInput[]> {
+  let batch: NotificationInput[] = [];
+  let bytes = 0;
+  for (const notification of notifications) {
+    const size = Buffer.byteLength(JSON.stringify(notification)) + 1;
+    if (batch.length === MAX_BATCH || (batch.length > 0 && bytes + size > MAX_BATCH_BYTES)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(notification);
+    bytes += size;
+  }
+  if (batch.length > 0) yield batch;
+}
 
 export class RecadoClient {
   readonly #url: string;
@@ -138,9 +156,9 @@ export class RecadoClient {
    */
   async notifyMany(notifications: NotificationInput[]): Promise<BatchResult[]> {
     const results: BatchResult[] = [];
-    for (let start = 0; start < notifications.length; start += MAX_BATCH) {
+    for (const batch of inBatches(notifications)) {
       const answer = await this.#request('POST', '/v1/notifications/batch', {
-        notifications: notifications.slice(start, start + MAX_BATCH),
+        notifications: batch,
       });
       results.push(...(answer as { results: BatchResult[] }).results);
     }
