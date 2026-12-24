@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+**/test
+**/bench
+.git
+.github
+examples
