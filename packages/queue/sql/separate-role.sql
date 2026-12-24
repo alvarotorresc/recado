@@ -6,9 +6,9 @@
 -- To grant several roles, apply the file once for each of them.
 --
 -- The role gets what the worker needs: use of the schema, reading and changing jobs and
--- schedules, reading the schema version, running queue.enqueue and queue.retry_job, and one
--- policy per table. Row level security is on, so without the policies the role would see no
--- rows and get no error.
+-- schedules, reading the schema version, running the functions of the schema, and one policy per
+-- table. Row level security is on, so without the policies the role would see no rows and
+-- get no error.
 
 DO $$
 DECLARE
@@ -28,6 +28,10 @@ BEGIN
   );
 
   EXECUTE format('GRANT EXECUTE ON FUNCTION queue.retry_job(bigint) TO %I', app_role);
+  EXECUTE format(
+    'GRANT EXECUTE ON FUNCTION queue.claim(text[], integer, text, double precision) TO %I',
+    app_role
+  );
 
   FOREACH relation IN ARRAY ARRAY['meta', 'jobs', 'schedules'] LOOP
     IF NOT EXISTS (

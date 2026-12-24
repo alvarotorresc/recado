@@ -164,6 +164,7 @@ describe.each<Mode>(['direct', 'pooled'])('checkInstallation (%s)', (mode) => {
     ['a table is gone', 'DROP TABLE queue.schedules', 'table queue.schedules'],
     ['enqueue is gone', 'DROP FUNCTION queue.enqueue', 'function queue.enqueue'],
     ['retry_job is gone', 'DROP FUNCTION queue.retry_job', 'function queue.retry_job'],
+    ['claim is gone', 'DROP FUNCTION queue.claim', 'function queue.claim'],
   ])('should call the installation incomplete when %s', async (_case, sql, object) => {
     const { admin, connect } = await scenario();
     await admin(sql);
@@ -201,6 +202,10 @@ describe.each<Mode>(['direct', 'pooled'])('checkInstallation (%s)', (mode) => {
       'EXECUTE on queue.enqueue',
     ],
     ['EXECUTE ON FUNCTION queue.retry_job(bigint)', 'EXECUTE on queue.retry_job'],
+    [
+      'EXECUTE ON FUNCTION queue.claim(text[], integer, text, double precision)',
+      'EXECUTE on queue.claim',
+    ],
   ])('should name the privilege when the role lacks %s', async (privilege, named) => {
     const { admin, connect, applySeparateRole } = await scenario();
     await applySeparateRole(APP);

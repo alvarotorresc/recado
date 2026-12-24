@@ -37,31 +37,11 @@ interface GiveBack {
   permanent?: string;
 }
 
-// The locking query must run exactly once, hence its own materialized CTE. Written as a
-// subquery of the UPDATE, a nested loop may run it again for every row it compares and take
-// more jobs than the limit.
+// The statement itself lives in the schema, as it needs planner settings of its own.
 const CLAIM_SQL = `
-  WITH due AS MATERIALIZED (
-    SELECT id FROM queue.jobs
-    WHERE state = 'pending' AND run_at <= now() AND name = ANY($1::text[])
-    ORDER BY run_at, id
-    LIMIT $2::int
-    FOR UPDATE SKIP LOCKED
-  ), claimed AS (
-    UPDATE queue.jobs AS jobs
-    SET state = 'running',
-      attempts = jobs.attempts + 1,
-      lock_token = gen_random_uuid(),
-      locked_by = $3::text,
-      locked_until = now() + make_interval(secs => $4::float8),
-      updated_at = now()
-    FROM due
-    WHERE jobs.id = due.id
-    RETURNING jobs.*
-  )
   SELECT id::text AS id, name, payload, attempts, max_attempts AS "maxAttempts",
     lock_token::text AS "lockToken", run_at AS "runAt", created_at AS "createdAt", slot
-  FROM claimed
+  FROM queue.claim($1::text[], $2::int, $3::text, $4::float8) AS claimed
   ORDER BY claimed.run_at, claimed.id`;
 
 const COMPLETE_SQL = `

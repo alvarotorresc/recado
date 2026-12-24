@@ -23,7 +23,7 @@ const once = defineJob('test.once', { maxAttempts: 1 });
 const flaky = defineJob('test.flaky', { retryBaseSeconds: 0.05 });
 
 // Parts that tell the statements of the worker apart.
-const CLAIM = "SET state = 'running'";
+const CLAIM = 'queue.claim(';
 const UNHANDLED = 'NOT name = ANY';
 const REAP = 'WITH expired';
 const SCHEDULE_READ = 'last_slot AS';
