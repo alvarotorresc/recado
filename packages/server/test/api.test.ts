@@ -68,10 +68,19 @@ describe('POST /v1/notifications', () => {
   });
 
   it('should return the first one when the same request is repeated', async () => {
-    const first = await post({ type: 'order.sent', email, push, userRef: 'ana' }, 'same');
+    const data = { orderId: '7', shop: 'centre' };
+    const first = await post(
+      { type: 'order.sent', email, push: { ...push, data }, userRef: 'ana' },
+      'same',
+    );
     // The same content with its keys in another order.
+    const reordered = {
+      data: { shop: 'centre', orderId: '7' },
+      body: push.body,
+      title: push.title,
+    };
     const again = await post(
-      { userRef: 'ana', push: { body: push.body, title: push.title }, email, type: 'order.sent' },
+      { userRef: 'ana', push: reordered, email, type: 'order.sent' },
       'same',
     );
 
