@@ -226,6 +226,15 @@ describe('failures', () => {
     expect(h.outbox).toHaveLength(2);
   });
 
+  it('should say that it expired when it does, not when the provider was to be tried', async () => {
+    h.answer = () => ({ ...down, retryAfterSeconds: 50_000 });
+    const id = await project.notify({ type: 'x', email, ttlSeconds: 600 });
+    await h.run();
+    await live(660);
+
+    expect((await project.read(id)).status).toBe('expired');
+  });
+
   it('should tell the provider for how long the push is worth keeping', async () => {
     await project.addPhone('ana');
     await project.notify({ type: 'x', userRef: 'ana', push, ttlSeconds: 1000 });
