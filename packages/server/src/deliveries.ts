@@ -357,13 +357,16 @@ async function postpone(
 }
 
 async function countFailure(client: Queryable, claim: Claim, code: string): Promise<void> {
+  // Once paused, the messages that were already on their way say nothing new.
   const { rows } = await client.query<{ failures: number }>(
     `INSERT INTO notify.provider_state AS s (project_id, provider, failures) VALUES ($1, $2, 1)
      ON CONFLICT (project_id, provider) DO UPDATE SET failures = s.failures + 1
+       WHERE s.paused_until IS NULL OR s.paused_until <= now()
      RETURNING failures`,
     [claim.projectId, claim.provider],
   );
-  const extra = rows[0]!.failures - FAILURES_TO_PAUSE;
+  if (!rows[0]) return;
+  const extra = rows[0].failures - FAILURES_TO_PAUSE;
   if (extra >= 0) {
     const seconds = Math.min(FIRST_PAUSE_SECONDS * 2 ** Math.min(extra, 10), MAX_PAUSE_SECONDS);
     await pause(client, claim, code, seconds);

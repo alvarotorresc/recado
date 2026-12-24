@@ -1,12 +1,18 @@
 # Recado
 
-A background job queue for TypeScript that keeps its jobs in your application's own Postgres database.
+Background work and notifications for TypeScript applications, on Postgres.
 
-The library lives in [`packages/queue`](packages/queue/README.md). Its README covers installation, what the queue guarantees, what it does not, and every option.
+| Package                                      | What it is                                                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [`recado`](packages/queue/README.md)         | A job queue that lives in your application's own database. A library                              |
+| [`recado-server`](packages/server/README.md) | A service that delivers push and email notifications, with retries and history. It uses the queue |
+| [`recado-client`](packages/client/README.md) | A typed client for the service                                                                    |
+
+Each one can be used without the others. The README of each package covers how to install it, what it guarantees and what it does not.
 
 ## Watch a job survive a killed process
 
-[`examples/minimal`](examples/minimal) is a pretend shop: an order is saved and its receipt is queued in the same transaction. You need Node.js 22.12 or later, pnpm and Docker.
+The queue at work. [`examples/minimal`](examples/minimal) is a pretend shop: an order is saved and its receipt is queued in the same transaction. You need Node.js 22.12 or later, pnpm and Docker.
 
 ```sh
 pnpm install
@@ -62,13 +68,13 @@ docker compose -f examples/minimal/compose.yaml down -v
 
 Node.js 22.12 or later, pnpm 10 and Docker. The tests start their own Postgres and PgBouncer containers.
 
-| Command             | What it does                                           |
-| ------------------- | ------------------------------------------------------ |
-| `pnpm build`        | Builds the package as ESM and CommonJS, with types     |
-| `pnpm test`         | Tests against Postgres, directly and through PgBouncer |
-| `pnpm test:torture` | Kills processes and databases under load               |
-| `pnpm lint`         | ESLint and Prettier                                    |
-| `pnpm typecheck`    | TypeScript, without emitting                           |
+| Command             | What it does                             |
+| ------------------- | ---------------------------------------- |
+| `pnpm build`        | Builds the packages                      |
+| `pnpm test`         | Tests against a real Postgres            |
+| `pnpm test:torture` | Kills processes and databases under load |
+| `pnpm lint`         | ESLint and Prettier                      |
+| `pnpm typecheck`    | TypeScript, without emitting             |
 
 Set `POSTGRES_IMAGE` to test another version, for example `POSTGRES_IMAGE=postgres:15-alpine pnpm test`.
 

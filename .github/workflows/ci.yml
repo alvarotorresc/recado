@@ -32,6 +32,13 @@ jobs:
       - run: pnpm test
       - run: pnpm audit --audit-level high
 
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f packages/server/Dockerfile -t recado-server .
+      - run: docker run --rm recado-server --help
+
   torture:
     runs-on: ubuntu-latest
     timeout-minutes: 60

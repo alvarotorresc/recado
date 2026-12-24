@@ -12,6 +12,7 @@ import { migrate } from '../../src/database.js';
 declare module 'vitest' {
   interface ProvidedContext {
     stack: StackInfo;
+    torture: boolean;
   }
 }
 

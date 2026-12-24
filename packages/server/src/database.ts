@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import type pg from 'pg';
-import { migrationSql } from 'recado';
+import { migrationSql, SCHEMA_VERSION } from 'recado';
 
 export type Queryable = Pick<pg.ClientBase, 'query'>;
 
@@ -30,6 +30,20 @@ export async function transaction<T>(
 const SQL_DIRECTORY = new URL('../sql/', import.meta.url);
 const MIGRATION_LOCK = 7_267_111;
 
+/**
+ * Only when there is something to do: replaying the SQL of the queue is harmless, but it
+ * locks tables that other processes are using.
+ */
+async function migrateQueue(client: pg.PoolClient): Promise<void> {
+  const { rows } = await client.query<{ installed: boolean }>(
+    `SELECT to_regclass('queue.meta') IS NOT NULL AS installed`,
+  );
+  const version = rows[0]!.installed
+    ? (await client.query<{ version: number }>('SELECT version FROM queue.meta')).rows[0]!.version
+    : 0;
+  if (version < SCHEMA_VERSION) await client.query(migrationSql(version));
+}
+
 /** Brings the database to the version of this code. Safe with several processes at once. */
 export async function migrate(pool: pg.Pool): Promise<void> {
   const files = readdirSync(SQL_DIRECTORY)
@@ -37,7 +51,7 @@ export async function migrate(pool: pg.Pool): Promise<void> {
     .sort();
   await transaction(pool, async (client) => {
     await client.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
-    await client.query(migrationSql());
+    await migrateQueue(client);
     await client.query(`
       CREATE SCHEMA IF NOT EXISTS notify;
       CREATE TABLE IF NOT EXISTS notify.migrations (

@@ -267,6 +267,29 @@ describe('a provider in trouble', () => {
     expect(await pausedProviders()).toEqual([]);
   });
 
+  it('should be left alone for longer each time, and not because many fail together', async () => {
+    h.answer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return down;
+    };
+    for (let index = 0; index < 30; index += 1) await project.notify({ type: 'x', email });
+    const pausedFor = async () =>
+      (
+        await h.pool.query<{ seconds: number }>(
+          'SELECT extract(epoch FROM paused_until - now())::float8 AS seconds FROM notify.provider_state',
+        )
+      ).rows[0]!.seconds;
+
+    await Promise.all(Array.from({ length: 15 }, () => h.run()));
+    expect(await pausedFor()).toBeGreaterThan(50);
+    expect(await pausedFor()).toBeLessThanOrEqual(60);
+
+    await h.advance(75);
+    await Promise.all(Array.from({ length: 15 }, () => h.run()));
+    expect(await pausedFor()).toBeGreaterThan(100);
+    expect(await pausedFor()).toBeLessThanOrEqual(120);
+  });
+
   it('should not affect other providers or projects', async () => {
     const other = await h.createProject();
     await project.addPhone('ana', 'phone');

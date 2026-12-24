@@ -8,6 +8,13 @@
   "engines": {
     "node": ">=22.12"
   },
+  "files": [
+    "dist",
+    "sql"
+  ],
+  "bin": {
+    "recado-server": "./dist/cli.js"
+  },
   "scripts": {
     "build": "tsdown",
     "lint": "eslint . && prettier --check .",

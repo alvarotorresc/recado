@@ -1,6 +1,8 @@
 // The service without its clock: jobs run when the test says so, and time passes by moving
 // every stored moment back.
 import { randomBytes, randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import { serve } from '@hono/node-server';
 import type pg from 'pg';
 import type { Logger } from 'recado';
 import { generateVAPIDKeys } from 'web-push';
@@ -52,6 +54,8 @@ export interface Harness {
   logs: { level: string; message: string; context: unknown }[];
   createProject: (options?: { credentials?: boolean }) => Promise<TestProject>;
   publicRequest: (path: string, init?: RequestInit) => Promise<Response>;
+  /** The API on a real port. */
+  listen: () => Promise<{ url: string; close: () => Promise<void> }>;
   /** Runs the jobs that are due, and those they create, until none is. */
   run: () => Promise<number>;
   advance: (seconds: number) => Promise<void>;
@@ -163,11 +167,20 @@ export async function createHarness(): Promise<Harness> {
 
     publicRequest: async (path, init) => publicApi.request(path, init),
 
+    async listen() {
+      const server = serve({ fetch: api.fetch, port: 0, hostname: '127.0.0.1' });
+      await new Promise((resolve) => server.once('listening', resolve));
+      return {
+        url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+      };
+    },
+
     async run() {
       for (let count = 0; ; count += 1) {
         const { rows } = await pool.query<{ name: string; payload: any }>(
           `DELETE FROM queue.jobs WHERE id = (
-             SELECT id FROM queue.jobs WHERE run_at <= now() ORDER BY run_at, id LIMIT 1
+             SELECT id FROM queue.jobs WHERE run_at <= now() ORDER BY run_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
            ) RETURNING name, payload`,
         );
         const job = rows[0];
