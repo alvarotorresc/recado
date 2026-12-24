@@ -2,11 +2,11 @@ pre-commit:
   parallel: false
   commands:
     lint:
-      glob: '*.{js,mjs,cjs,ts}'
+      glob: '*.{js,mjs,cjs,ts,tsx}'
       run: pnpm exec eslint --fix {staged_files}
       stage_fixed: true
     format:
-      glob: '*.{js,mjs,cjs,ts,json,md,yaml,yml}'
+      glob: '*.{js,mjs,cjs,ts,tsx,json,md,yaml,yml}'
       exclude: ['pnpm-lock.yaml']
       run: pnpm exec prettier --write {staged_files}
       stage_fixed: true

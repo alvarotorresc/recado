@@ -27,7 +27,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['**/src/**/*.ts'],
+    files: ['**/src/**/*.{ts,tsx}'],
     rules: { 'no-console': 'error' },
   },
   {

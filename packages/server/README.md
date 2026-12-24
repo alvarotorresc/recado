@@ -133,12 +133,25 @@ On Android the push arrives as data only, because a push that the system shows b
 - An address that bounces for good or complains is not written to again while the history is kept. For this, add a webhook in Brevo for transactional events, pointing at `https://<public address>/hooks/brevo/<project>` with the `webhookToken` as bearer token.
 - Emails have a daily limit for each application, 300 by default, counted in UTC. `normal` notifications can use 80 % of it; the rest is kept for the others. What does not fit waits for the next day.
 
-## Two ports
+## Ports
 
 - **8080, the API.** For your applications, on a private network. Do not publish it.
 - **8081, the public one.** Only `/v1/acks` and `/hooks/brevo/…`. Put it behind a proxy with TLS if you use fallbacks or bounces. Otherwise it does not have to be reachable either.
+- **8082, the panel**, if you turn it on.
 
-Both answer `/healthz`. The one of the API also checks the database.
+The first two answer `/healthz`. The one of the API also checks the database.
+
+## The panel
+
+A few pages for whoever runs the service: what did not arrive and why, each attempt, and a button to send it again. It never shows texts or addresses. It is off until you set `PANEL_PASSWORD`, of 12 characters or more, and then listens on port 8082. The user is `admin`.
+
+It sees every project, so do not publish it. On a server, publish the port on `127.0.0.1` only and reach it through SSH:
+
+```sh
+ssh -L 8082:127.0.0.1:8082 your-server   # then open http://localhost:8082
+```
+
+Times are shown in the time zone of the `TZ` variable, UTC in the image.
 
 ## Personal data
 
@@ -163,6 +176,8 @@ The settings are `content-hours`, `history-days`, `device-days`, `max-devices` (
 | `HOST`                  | `0.0.0.0` | Address to listen on                                       |
 | `PORT`                  | `8080`    | The API                                                    |
 | `PUBLIC_PORT`           | `8081`    | Confirmations and bounces                                  |
+| `PANEL_PASSWORD`        | none      | Turns the panel on                                         |
+| `PANEL_PORT`            | `8082`    | The panel                                                  |
 | `CONCURRENCY`           | `8`       | Deliveries at the same time                                |
 | `WEBPUSH_HOSTS`         | none      | More push services to accept, by host, separated by commas |
 
