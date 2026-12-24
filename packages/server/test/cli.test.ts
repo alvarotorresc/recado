@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { connect } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { waitFor } from '../../queue/test/support/wait.js';
 import { createTestDatabase, type TestDatabase } from './support/database.js';
@@ -116,25 +117,19 @@ describe('recado-server', () => {
     expect(mixed.stderr).toContain('does not belong');
   });
 
-  it('should stop in time while a client keeps its connection busy', async () => {
+  it('should stop in time although a client never finishes its request', async () => {
     const service = await startServer(env);
-    let busy = true;
-    const client = (async () => {
-      while (busy) {
-        await fetch(`${service.url}/healthz`).then(
-          (response) => response.text(),
-          () => new Promise((resolve) => setTimeout(resolve, 50)),
-        );
-      }
-    })();
+    const socket = connect(Number(new URL(service.publicUrl).port), '127.0.0.1');
+    socket.on('error', () => {});
+    await new Promise<void>((resolve) => socket.once('connect', resolve));
+    socket.write('POST /v1/acks HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\n{');
     await new Promise((resolve) => setTimeout(resolve, 300));
     const startedAt = performance.now();
 
     expect(await service.end('SIGTERM')).toBe(0);
 
     expect(performance.now() - startedAt).toBeLessThan(8000);
-    busy = false;
-    await client;
+    socket.destroy();
   });
 
   it('should only open the panel when it has a password', async () => {
