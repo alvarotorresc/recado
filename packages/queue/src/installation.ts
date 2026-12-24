@@ -91,7 +91,7 @@ const ACCESS_SQL = `
 // `granted` is NULL when the function does not exist.
 const FUNCTIONS_SQL = `
   SELECT needed.name, bool_and(has_function_privilege(p.oid, 'EXECUTE')) AS granted
-  FROM (VALUES ('enqueue'), ('retry_job')) AS needed (name)
+  FROM (VALUES ('claim'), ('enqueue'), ('retry_job')) AS needed (name)
   LEFT JOIN pg_namespace n ON n.nspname = 'queue'
   LEFT JOIN pg_proc p ON p.pronamespace = n.oid AND p.proname = needed.name
   GROUP BY needed.name
