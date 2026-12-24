@@ -373,6 +373,8 @@ The payload is a JSON object. Declare its type with `type`, not with `interface`
 
 For most applications, use [pg-boss](https://github.com/timgit/pg-boss). It is far more mature, it can also create jobs inside your transaction, and it has much that this library leaves out, such as priorities, rate limiting and dead letter queues.
 
+[The benchmark](bench/README.md) compares both on the same database. recado is ahead in throughput, and pg-boss with `notify` reacts in milliseconds where recado takes about half a second.
+
 recado exists to understand and demonstrate each guarantee: a small queue whose behaviour can be read in one sitting, with a test that tries to break each promise.
 
 ## How it is tested
