@@ -86,6 +86,20 @@ describe('the list', () => {
     expect(html).toContain('The provider answered 400.');
   });
 
+  it('should say that it waits for a device to confirm', async () => {
+    await project.addPhone('ana');
+    await project.notify({
+      type: 'x',
+      userRef: 'ana',
+      push,
+      email,
+      fallback: { afterSeconds: 60 },
+    });
+    await h.run();
+
+    expect((await open('/')).html).toContain('No device has confirmed it yet.');
+  });
+
   it('should filter by project, state and type', async () => {
     await fail('type.failed');
     await project.notify({ type: 'type.sent', email });

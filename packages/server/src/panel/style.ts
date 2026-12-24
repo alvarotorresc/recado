@@ -71,7 +71,7 @@ dt { color: var(--quiet); } dd { margin: 0; overflow-wrap: anywhere; }
 .delivery header { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; }
 .delivery p { margin: 0.25rem 0 0; }
 .delivery ol { list-style: none; margin: 1rem 0 0; padding: 0; display: grid; gap: 0.6rem; }
-.delivery li { display: grid; grid-template-columns: 1rem 12rem 1fr; gap: 0.75rem; }
+.delivery li { display: grid; grid-template-columns: 1rem 12rem 1fr; gap: 0 0.75rem; }
 .delivery .mark { margin-top: 0.35rem; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 44rem) {

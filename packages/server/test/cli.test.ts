@@ -137,6 +137,20 @@ describe('recado-server', () => {
     await client;
   });
 
+  it('should only open the panel when it has a password', async () => {
+    const PANEL_PASSWORD = 'a-long-password';
+    const service = await startServer({ ...env, PANEL_PORT: '0', PANEL_PASSWORD });
+    const panelPort = (JSON.parse(service.output.at(-1)!) as { panelPort: number }).panelPort;
+    const authorization = `Basic ${Buffer.from(`admin:${PANEL_PASSWORD}`).toString('base64')}`;
+    const response = await fetch(`http://127.0.0.1:${panelPort}/`, { headers: { authorization } });
+    expect(response.status).toBe(200);
+    await service.end('SIGTERM');
+
+    const without = await startServer(env);
+    expect(without.output.at(-1)).not.toContain('panelPort');
+    await without.end('SIGTERM');
+  });
+
   it('should say what is missing from the environment', async () => {
     const { code, stderr } = await runCli(['start'], { RECADO_ENCRYPTION_KEY: 'short' });
 

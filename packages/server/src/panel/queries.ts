@@ -23,6 +23,8 @@ export interface NotificationSummary {
   type: string;
   userRef: string | null;
   status: NotificationStatus;
+  /** The email is held back until a device confirms or the time runs out. */
+  unconfirmed: boolean;
   createdAt: Date;
   /** Position in the list, for the next page. */
   cursor: string;
@@ -51,7 +53,7 @@ export async function listNotifications(
   const [moment = null, id = null] = before?.split('_') ?? [];
   const { rows } = await db.query<NotificationSummary>(
     `SELECT n.id, p.slug AS project, n.type, n.user_ref AS "userRef", n.status,
-       n.created_at AS "createdAt",
+       n.fallback IS NOT DISTINCT FROM 'waiting' AS unconfirmed, n.created_at AS "createdAt",
        (extract(epoch FROM n.created_at) * 1000000)::bigint || '_' || n.id AS cursor,
        ${DELIVERIES} AS deliveries
      FROM notify.notifications n JOIN notify.projects p ON p.id = n.project_id

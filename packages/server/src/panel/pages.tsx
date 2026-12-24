@@ -71,8 +71,11 @@ const Trail = ({ delivery }: { delivery: DeliverySummary }) => {
 };
 
 /** Why it is not delivered, said once even if several destinations share the reason. */
-function reasons({ status, deliveries }: NotificationSummary): string[] {
+function reasons({ status, unconfirmed, deliveries }: NotificationSummary): string[] {
   if (status === 'sent') return [];
+  if (unconfirmed && deliveries.some((delivery) => delivery.status === 'sent')) {
+    return ['No device has confirmed it yet.'];
+  }
   const pending = deliveries.filter((delivery) => delivery.status !== 'sent');
   return [...new Set(pending.map(({ code }) => explain(code)).filter((text) => text !== null))];
 }
