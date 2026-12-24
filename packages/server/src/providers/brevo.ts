@@ -22,6 +22,7 @@ export function createBrevo(baseUrl = 'https://api.brevo.com'): Providers['brevo
     const config = brevoConfig.parse(rawConfig);
     const from = config.senders[content.sender ?? 'default'];
     if (!from) return { result: 'permanent', code: 'unknown_sender' };
+    const replyTo = content.replyTo ?? from.replyTo;
 
     const reply = await call(
       `${baseUrl}/v3/smtp/email`,
@@ -30,7 +31,7 @@ export function createBrevo(baseUrl = 'https://api.brevo.com'): Providers['brevo
         headers: { 'api-key': config.apiKey, 'content-type': 'application/json' },
         body: JSON.stringify({
           sender: { email: from.email, ...(from.name && { name: from.name }) },
-          ...(from.replyTo && { replyTo: { email: from.replyTo } }),
+          ...(replyTo && { replyTo: { email: replyTo } }),
           to: [{ email: content.to }],
           subject: content.subject,
           ...(content.html && { htmlContent: content.html }),

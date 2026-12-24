@@ -87,12 +87,14 @@ curl http://localhost:8080/v1/notifications \
 | `type`       | required | Your name for this kind of notification                             |
 | `userRef`    | none     | Whose devices get the push. Needed for `push`                       |
 | `push`       | none     | `title`, `body`, `data` (texts only), `collapseKey` and `channelId` |
-| `email`      | none     | `to`, `subject`, `html` or `text`, and `sender`                     |
+| `email`      | none     | `to`, `subject`, `html` or `text`, `sender` and `replyTo`           |
 | `fallback`   | none     | `{ "afterSeconds": 180 }`: see below                                |
 | `priority`   | `normal` | `urgent`, `transactional` or `normal`                               |
 | `ttlSeconds` | 1 day    | After this it is not delivered any more                             |
 
 With `push` and `email` and no `fallback`, both are sent. A push without a `title` shows nothing: it only carries `data` to the application, and is not sent to Web Push, where every message has to be shown.
+
+`replyTo` is where the answers to that one email go, such as the person who wrote the message it is about. Without it, they go to the `replyTo` of the sender, if it has one. Whoever gets the email sees that address, so only send one its owner agreed to share.
 
 ### Email only when the push does not arrive
 

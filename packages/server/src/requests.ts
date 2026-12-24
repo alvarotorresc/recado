@@ -50,6 +50,8 @@ const emailSchema = z
     text: z.string().min(1).max(200_000).optional(),
     /** One of the senders configured for the project. "default" when missing. */
     sender: z.string().min(1).max(40).optional(),
+    /** Where answers to this email go. The reply address of the sender when missing. */
+    replyTo: z.email().max(254).optional(),
   })
   .refine((email) => email.html !== undefined || email.text !== undefined, {
     message: 'An email needs html, text or both.',

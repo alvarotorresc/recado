@@ -75,6 +75,15 @@ describe('RecadoClient', () => {
     });
   });
 
+  it('should carry the reply address of an email to the provider', async () => {
+    const replyTo = 'eva@customer.example';
+
+    await client.notify({ idempotencyKey: 'a', type: 'x', email: { ...email, replyTo } });
+    await h.run();
+
+    expect(h.outbox).toMatchObject([{ provider: 'brevo', message: { content: { replyTo } } }]);
+  });
+
   it('should return the same notification when a request is repeated', async () => {
     const input = { idempotencyKey: 'same', type: 'x', email };
 

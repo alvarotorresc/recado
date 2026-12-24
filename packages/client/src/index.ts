@@ -16,6 +16,8 @@ export interface EmailContent {
   text?: string;
   /** One of the senders configured for the project. */
   sender?: string;
+  /** Where answers to this email go. The reply address of the sender when missing. */
+  replyTo?: string;
 }
 
 export interface NotificationInput {

@@ -406,6 +406,26 @@ describe('brevo', () => {
     });
   });
 
+  it('should prefer the reply address of the email to the one of the sender', async () => {
+    fake.reply = () => ({ status: 201, body: {} });
+    const send = createBrevo(fake.url);
+    const replyTo = 'eva@customer.example';
+
+    await send(config, email({ replyTo }), signal);
+    await send(config, email({ replyTo, sender: 'billing' }), signal);
+
+    expect(fake.requests.map((request) => request.json())).toEqual([
+      expect.objectContaining({
+        sender: { email: 'hello@shop.example', name: 'Shop' },
+        replyTo: { email: replyTo },
+      }),
+      expect.objectContaining({
+        sender: { email: 'billing@shop.example' },
+        replyTo: { email: replyTo },
+      }),
+    ]);
+  });
+
   it('should use the sender it is asked for, and fail when there is none', async () => {
     fake.reply = () => ({ status: 201, body: {} });
     const send = createBrevo(fake.url);
