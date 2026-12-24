@@ -53,6 +53,20 @@ function canonicalJson(value: unknown): string {
   );
 }
 
+/**
+ * Asking for a notification and erasing the person it is for exclude each other. Otherwise
+ * one that is still being stored would survive the erasing.
+ */
+export async function lockUser(
+  client: Queryable,
+  projectId: string,
+  userRef: string,
+  mode: 'shared' | 'exclusive',
+): Promise<void> {
+  const lock = mode === 'shared' ? 'pg_advisory_xact_lock_shared' : 'pg_advisory_xact_lock';
+  await client.query(`SELECT ${lock}(hashtextextended($1, 0))`, [`${projectId}:${userRef}`]);
+}
+
 export type Creation =
   | { outcome: 'created' | 'existing'; id: string; status: NotificationStatus }
   | { outcome: 'conflict' };
@@ -68,12 +82,13 @@ export async function createNotification(
   const requestHash = vault.digest(canonicalJson(request), 'request');
   const content: Content = { push: request.push, email: request.email };
 
+  if (request.userRef !== undefined) await lockUser(client, projectId, request.userRef, 'shared');
   // A request with the same key that is still being stored is waited for here.
   const inserted = await client.query(
     `INSERT INTO notify.notifications
        (id, project_id, idempotency_key, request_hash, user_ref, type, priority,
-        content_encrypted, expires_at, fallback, fallback_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9),
+        content_encrypted, ttl_seconds, expires_at, fallback, fallback_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::int, now() + make_interval(secs => $9::int),
        CASE WHEN $10::int IS NOT NULL THEN 'waiting' END, now() + make_interval(secs => $10::int))
      ON CONFLICT (project_id, idempotency_key) DO NOTHING`,
     [
@@ -123,7 +138,8 @@ export async function createNotification(
       'SELECT fallback_at FROM notify.notifications WHERE id = $1',
       [id],
     );
-    await enqueueFallback(client, id, rows[0]!.fallback_at);
+    // A Date has no microseconds: without the extra one, the job could come too early.
+    await enqueueFallback(client, id, new Date(rows[0]!.fallback_at.getTime() + 1));
   } else if (request.email) {
     await addEmail(client, id, projectId);
   }
@@ -161,19 +177,23 @@ export async function settle(client: Queryable, id: string): Promise<Notificatio
     project_id: string;
     status: NotificationStatus;
     fallback: string | null;
-  }>('SELECT project_id, status, fallback FROM notify.notifications WHERE id = $1 FOR UPDATE', [
-    id,
-  ]);
+    acked: boolean;
+  }>(
+    `SELECT project_id, status, fallback, acked_at IS NOT NULL AS acked
+     FROM notify.notifications WHERE id = $1 FOR UPDATE`,
+    [id],
+  );
   const notification = rows[0];
   if (!notification) return 'skipped';
   if (notification.status !== 'pending') return notification.status;
 
-  const deliveries = await client.query<{ status: DeliveryStatus }>(
-    'SELECT status FROM notify.deliveries WHERE notification_id = $1',
+  const deliveries = await client.query<{ provider: string; status: DeliveryStatus }>(
+    'SELECT provider, status FROM notify.deliveries WHERE notification_id = $1',
     [id],
   );
-  const has = (...statuses: DeliveryStatus[]) =>
-    deliveries.rows.some(({ status }) => statuses.includes(status));
+  const amongst = (rows: typeof deliveries.rows, statuses: DeliveryStatus[]) =>
+    rows.some(({ status }) => statuses.includes(status));
+  const has = (...statuses: DeliveryStatus[]) => amongst(deliveries.rows, statuses);
 
   if (notification.fallback === 'waiting') {
     if (!has('pending', 'sending', 'sent')) await sendFallback(client, id, notification.project_id);
@@ -181,7 +201,13 @@ export async function settle(client: Queryable, id: string): Promise<Notificatio
   }
   if (has('pending', 'sending')) return 'pending';
 
-  const status = (['sent', 'expired', 'failed'] as const).find((one) => has(one)) ?? 'skipped';
+  // A push that nobody confirmed does not count: the email went out because of that.
+  const decisive =
+    notification.fallback === 'sent' && !notification.acked
+      ? deliveries.rows.filter(({ provider }) => provider === 'brevo')
+      : deliveries.rows;
+  const status =
+    (['sent', 'expired', 'failed'] as const).find((one) => amongst(decisive, [one])) ?? 'skipped';
   await client.query(
     'UPDATE notify.notifications SET status = $2, closed_at = now() WHERE id = $1',
     [id, status],
@@ -219,7 +245,16 @@ export async function acknowledge(client: Queryable, id: string): Promise<void> 
      WHERE id = $1 AND acked_at IS NULL`,
     [id],
   );
-  if (rowCount) await settle(client, id);
+  if (!rowCount) return;
+  // Late, but the email has not left yet: it may be waiting for its provider.
+  await client.query(
+    `UPDATE notify.deliveries d SET status = 'skipped', code = 'confirmed', closed_at = now()
+     FROM notify.notifications n
+     WHERE n.id = $1 AND n.fallback = 'sent' AND d.notification_id = n.id
+       AND d.provider = 'brevo' AND d.status = 'pending'`,
+    [id],
+  );
+  await settle(client, id);
 }
 
 /**
@@ -247,7 +282,7 @@ export async function resend(
 
   await client.query(
     `UPDATE notify.notifications
-     SET status = 'pending', closed_at = NULL, expires_at = now() + (expires_at - created_at)
+     SET status = 'pending', closed_at = NULL, expires_at = now() + make_interval(secs => ttl_seconds)
      WHERE id = $1`,
     [id],
   );

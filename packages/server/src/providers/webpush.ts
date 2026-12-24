@@ -81,8 +81,10 @@ export function createWebPush(isAllowed: (endpoint: string) => boolean): Provide
     if (status === 429 || status >= 500) {
       return { result: 'retry', code: `http_${status}`, ...retryAfter(reply.response) };
     }
-    // 401 and 403 included: the usual cause is one subscription made with other keys, which
-    // is no reason to stop sending to the rest.
-    return { result: 'permanent', code: `http_${status}` };
+    return {
+      result: 'permanent',
+      code: `http_${status}`,
+      ...((status === 401 || status === 403) && { credentialsRefused: true }),
+    };
   };
 }

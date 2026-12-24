@@ -99,6 +99,19 @@ describe('RecadoClient', () => {
     expect(await client.notifyMany([])).toEqual([]);
   });
 
+  it('should split a list that is too large for one request', async () => {
+    const html = 'x'.repeat(400_000);
+    const results = await client.notifyMany(
+      Array.from({ length: 50 }, (_, index) => ({
+        idempotencyKey: `n-${index}`,
+        type: 'x',
+        email: { ...email, html },
+      })),
+    );
+
+    expect(results.filter((result) => 'id' in result)).toHaveLength(50);
+  });
+
   it('should remove a device and forget a person', async () => {
     for (const token of ['phone', 'tablet']) await project.addPhone('ana/1', token);
     const devices = async () =>

@@ -58,6 +58,7 @@ CREATE TABLE notify.notifications (
   content_encrypted bytea,
   status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'sent', 'failed', 'expired', 'skipped')),
+  ttl_seconds integer NOT NULL CHECK (ttl_seconds > 0),
   expires_at timestamptz NOT NULL,
   -- When there is a fallback, the email goes out at fallback_at unless a device has
   -- confirmed by then: waiting -> sent, or waiting -> cancelled.

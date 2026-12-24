@@ -205,6 +205,7 @@ export async function createHarness(): Promise<Harness> {
           expires_at = expires_at ${back}, fallback_at = fallback_at ${back},
           closed_at = closed_at ${back};
         UPDATE notify.provider_state SET paused_until = paused_until ${back};
+        UPDATE notify.credentials SET updated_at = updated_at ${back};
         UPDATE notify.devices SET last_seen_at = last_seen_at ${back};
         UPDATE notify.suppressions SET created_at = created_at ${back}`);
     },

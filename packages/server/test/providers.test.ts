@@ -112,16 +112,14 @@ describe('fcm', () => {
   it('should send only data when the device has to confirm', async () => {
     answerSend({ status: 200, body: { name: '1' } });
 
-    await createFcm(fake.url)(
-      config(),
-      android,
-      message({ ackToken: 'ack', urgent: true }),
-      signal,
-    );
+    const content = { ...message().content, channelId: 'orders' };
+    const urgent = message({ content, ackToken: 'ack', urgent: true });
+
+    await createFcm(fake.url)(config(), android, urgent, signal);
 
     expect(sentMessage()).toEqual({
       token: 'phone-token',
-      data: { orderId: '7', title: 'Title', body: 'Body', recadoAck: 'ack' },
+      data: { orderId: '7', title: 'Title', body: 'Body', channelId: 'orders', recadoAck: 'ack' },
       android: { priority: 'HIGH', ttl: '600s' },
     });
   });
@@ -310,7 +308,7 @@ describe('webpush', () => {
     [404, { result: 'permanent', code: 'unregistered', gone: true }],
     [410, { result: 'permanent', code: 'unregistered', gone: true }],
     [413, { result: 'permanent', code: 'http_413' }],
-    [403, { result: 'permanent', code: 'http_403' }],
+    [403, { result: 'permanent', code: 'http_403', credentialsRefused: true }],
     [302, { result: 'permanent', code: 'http_302' }],
     [503, { result: 'retry', code: 'http_503' }],
   ])('should classify a %i', async (status, outcome) => {

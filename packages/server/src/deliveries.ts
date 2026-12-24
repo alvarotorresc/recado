@@ -14,7 +14,6 @@ import type { Priority, Subscription } from './requests.js';
 
 /** Times a message is repeated without knowing whether the previous one went out. */
 const MAX_UNKNOWN = 3;
-const MAX_RETRIES = 50;
 const FIRST_RETRY_SECONDS = 10;
 const MAX_RETRY_SECONDS = 3600;
 
@@ -251,11 +250,12 @@ async function finish(
   { logger }: DeliveryContext,
   client: Queryable,
   claim: Claim,
-  outcome: Outcome,
+  answer: Outcome,
 ): Promise<void> {
   await client.query('SELECT 1 FROM notify.notifications WHERE id = $1 FOR UPDATE', [
     claim.notificationId,
   ]);
+  const outcome = await judge(client, claim, answer);
   const { rows } = await client.query<{ started_at: Date }>(
     `UPDATE notify.attempts SET result = $2, code = $3, finished_at = now()
      WHERE id = $1 AND result IS NULL RETURNING started_at`,
@@ -300,12 +300,9 @@ async function finish(
       }
       break;
     case 'retry': {
-      if (claim.retries + 1 >= MAX_RETRIES) {
-        logger.warn('A delivery failed.', about);
-        await closeDelivery(client, claim.deliveryId, 'failed', outcome.code);
-        break;
-      }
-      await countFailure(client, claim, outcome.code);
+      // Each browser has its own push service, chosen by whoever registered it. One that
+      // fails says nothing about the others.
+      if (claim.provider !== 'webpush') await countFailure(client, claim, outcome.code);
       const longest = Math.min(FIRST_RETRY_SECONDS * 2 ** claim.retries, MAX_RETRY_SECONDS);
       const wait = Math.max(outcome.retryAfterSeconds ?? 0, longest * (0.5 + Math.random() * 0.5));
       await client.query('UPDATE notify.deliveries SET retries = retries + 1 WHERE id = $1', [
@@ -321,6 +318,21 @@ async function finish(
       break;
   }
   await settle(client, claim.notificationId);
+}
+
+/**
+ * A push service refuses the credentials both when they are wrong and when one subscription
+ * was made with older ones. If they have worked since they were stored, it is the second.
+ */
+async function judge(client: Queryable, claim: Claim, outcome: Outcome): Promise<Outcome> {
+  if (!outcome.credentialsRefused) return outcome;
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM notify.deliveries d JOIN notify.credentials c USING (project_id, provider)
+     WHERE d.project_id = $1 AND d.provider = $2 AND d.status = 'sent'
+       AND d.closed_at > c.updated_at LIMIT 1`,
+    [claim.projectId, claim.provider],
+  );
+  return rowCount ? outcome : { ...outcome, result: 'misconfigured' };
 }
 
 async function closeDelivery(

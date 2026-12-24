@@ -137,6 +137,7 @@ function buildMessage({ token, platform }: FcmTarget, message: PushMessage): obj
       ...data,
       ...(title !== undefined && { title }),
       ...(body !== undefined && { body }),
+      ...(channelId && { channelId }),
       ...(message.ackToken && { recadoAck: message.ackToken }),
     },
     ...(platform === 'android'
