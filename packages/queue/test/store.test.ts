@@ -188,6 +188,32 @@ describeBothModes('claimJobs', (ctx) => {
     expect(claimed).toHaveLength(4);
   });
 
+  it('should read only the jobs it takes, however long the queue is', async () => {
+    // What the planner knows is from when the queue was empty, as before any sudden backlog.
+    await ctx.pool.query('ANALYZE queue.jobs');
+    await ctx.pool.query(`SELECT queue.enqueue('job') FROM generate_series(1, 5000)`);
+    const client = await ctx.pool.connect();
+    // Counts of the session, which may include earlier transactions: only the change matters.
+    const rowsRead = async () => {
+      const { rows } = await client.query<{ read: number }>(
+        `SELECT (seq_tup_read + idx_tup_fetch)::int AS read
+         FROM pg_stat_xact_user_tables WHERE relid = 'queue.jobs'::regclass`,
+      );
+      return rows[0]!.read;
+    };
+    try {
+      await client.query('BEGIN');
+      const before = await rowsRead();
+      const claimed = await claimJobs(fromPg(client), { ...CLAIM, limit: 2 });
+
+      expect(claimed).toHaveLength(2);
+      expect((await rowsRead()) - before).toBeLessThan(10);
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('should leave a job alone when its time has not come', async () => {
     await enqueue(ctx.db, job, {}, { runAt: new Date(Date.now() + 3_600_000) });
 

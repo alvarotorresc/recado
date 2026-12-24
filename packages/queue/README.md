@@ -263,7 +263,7 @@ So `0 0,1,2,3 * * *` is a list of fixed times, and `0 1-3 * * *` is a rhythm. In
 
 The worker never creates or changes tables. `recado sql` prints the SQL, you add it to your migrations, and `worker.start()` rejects with an `InstallationError` that says what to do if the schema is missing, has another version or is not accessible. The SQL can be applied twice and contains no `DROP`. A later version of the schema is printed with `recado sql --from <your version>`.
 
-Everything lives in a schema called `queue`: the tables `jobs`, `schedules` and `meta`, and the functions `queue.enqueue` and `queue.retry_job`.
+Everything lives in a schema called `queue`: the tables `jobs`, `schedules` and `meta`, and the functions `queue.enqueue`, `queue.retry_job` and `queue.claim`. The last one is for the worker; do not call it yourself.
 
 Connect the application with the role that owns those tables, normally the one that runs the migrations. Row level security is on and has no policies.
 
@@ -311,7 +311,7 @@ pnpm exec prisma migrate dev
 
 ### Poolers and Supabase
 
-Every statement of the worker stands alone: no `SET`, no session locks, no `LISTEN`, no named prepared statements. The tests run directly against Postgres and again through **PgBouncer in transaction mode**. That is the pooling mode of Supabase's pooler, but the library has not been run against Supabase itself.
+Every statement of the worker stands alone: no session `SET`, no session locks, no `LISTEN`, no named prepared statements. The tests run directly against Postgres and again through **PgBouncer in transaction mode**. That is the pooling mode of Supabase's pooler, but the library has not been run against Supabase itself.
 
 On Supabase, also add `node_modules/recado/sql/supabase.sql` to your migrations. It removes from `anon`, `authenticated` and `service_role` any access to the queue.
 

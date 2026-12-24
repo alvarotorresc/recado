@@ -116,5 +116,51 @@ $$;
 
 REVOKE ALL ON FUNCTION queue.retry_job(bigint) FROM PUBLIC;
 
+-- Takes up to p_limit due jobs of the given names, oldest first, and counts the attempt.
+-- For the worker only: whoever takes a job has to renew its lease and record its result.
+--
+-- The locking query must run exactly once, hence its own materialized CTE. Written as a
+-- subquery of the UPDATE, a nested loop may run it again for every row it compares and take
+-- more jobs than the limit.
+--
+-- The settings make it walk jobs_pending_idx and stop at the limit. Left to itself, the
+-- planner relies on statistics that a sudden backlog makes wrong, and may read and sort
+-- every pending job to take a few. They apply only inside the function.
+CREATE OR REPLACE FUNCTION queue.claim(
+  p_names text[],
+  p_limit integer,
+  p_worker text,
+  p_lease_seconds double precision
+)
+RETURNS SETOF queue.jobs
+LANGUAGE sql
+SET search_path = pg_catalog, pg_temp
+SET enable_seqscan = off
+SET enable_bitmapscan = off
+SET enable_sort = off
+SET enable_hashjoin = off
+SET enable_mergejoin = off
+AS $$
+  WITH due AS MATERIALIZED (
+    SELECT id FROM queue.jobs
+    WHERE state = 'pending' AND run_at <= now() AND name = ANY(p_names)
+    ORDER BY run_at, id
+    LIMIT p_limit
+    FOR UPDATE SKIP LOCKED
+  )
+  UPDATE queue.jobs AS jobs
+  SET state = 'running',
+    attempts = jobs.attempts + 1,
+    lock_token = gen_random_uuid(),
+    locked_by = p_worker,
+    locked_until = now() + make_interval(secs => p_lease_seconds),
+    updated_at = now()
+  FROM due
+  WHERE jobs.id = due.id
+  RETURNING jobs.*;
+$$;
+
+REVOKE ALL ON FUNCTION queue.claim(text[], integer, text, double precision) FROM PUBLIC;
+
 -- Keeps the version of a newer installation when the migrations are replayed.
 INSERT INTO queue.meta (version) VALUES (1) ON CONFLICT DO NOTHING;
