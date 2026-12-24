@@ -8,9 +8,13 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@database:5432/postgres
       RECADO_ENCRYPTION_KEY: ${RECADO_ENCRYPTION_KEY:?}
+      # Empty means no panel.
+      PANEL_PASSWORD: ${PANEL_PASSWORD:-}
+      TZ: ${TZ:-UTC}
     ports:
       - '127.0.0.1:8080:8080'
       - '127.0.0.1:8081:8081'
+      - '127.0.0.1:8082:8082'
     depends_on:
       database:
         condition: service_healthy

@@ -10,6 +10,7 @@ import { migrate, transaction } from './database.js';
 import { runDelivery } from './deliveries.js';
 import { clean, eraseOld, rescue, rescueOpen } from './maintenance.js';
 import { deliver, fallBack, fallBackIfWaiting } from './notifications.js';
+import { createPanel } from './panel/app.js';
 import { createBrevo } from './providers/brevo.js';
 import { createFcm } from './providers/fcm.js';
 import { createEndpointCheck, createWebPush } from './providers/webpush.js';
@@ -22,6 +23,8 @@ const CLOSE_TIMEOUT_MS = 3000;
 export interface Service {
   port: number;
   publicPort: number;
+  /** Undefined when the panel is off. */
+  panelPort: number | undefined;
   stop: () => Promise<void>;
 }
 
@@ -89,7 +92,13 @@ export async function startService(config: Config, logger: Logger): Promise<Serv
     await worker.start();
     const port = await listen(createApi(context).fetch, config.PORT);
     const publicPort = await listen(createPublicApi(context).fetch, config.PUBLIC_PORT);
-    return { port, publicPort, stop };
+    const panelPort = config.PANEL_PASSWORD
+      ? await listen(
+          createPanel({ pool, logger, password: config.PANEL_PASSWORD }).fetch,
+          config.PANEL_PORT,
+        )
+      : undefined;
+    return { port, publicPort, panelPort, stop };
   } catch (error) {
     await stop().catch(() => {});
     throw error;

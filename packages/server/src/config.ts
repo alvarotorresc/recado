@@ -12,6 +12,9 @@ const schema = z.object({
   HOST: z.string().default('0.0.0.0'),
   PORT: port.default(8080),
   PUBLIC_PORT: port.default(8081),
+  PANEL_PORT: port.default(8082),
+  /** Turns the panel on. Its user is always "admin". */
+  PANEL_PASSWORD: z.string().min(12).optional(),
   CONCURRENCY: z.coerce.number().int().min(1).max(100).default(8),
   /** More hosts of Web Push services, separated by commas. */
   WEBPUSH_HOSTS: z

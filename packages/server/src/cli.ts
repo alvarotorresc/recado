@@ -43,7 +43,8 @@ const print = (line: string) => process.stdout.write(`${line}\n`);
 async function start(): Promise<void> {
   const logger = createLogger(print);
   const service = await startService(readConfig(process.env), logger);
-  logger.info('Listening.', { port: service.port, publicPort: service.publicPort });
+  const { port, publicPort, panelPort } = service;
+  logger.info('Listening.', { port, publicPort, panelPort });
 
   const stop = (signal: string) => {
     logger.info('Stopping.', { signal });
