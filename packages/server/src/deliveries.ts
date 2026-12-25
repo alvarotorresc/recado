@@ -61,6 +61,7 @@ interface Row {
   priority: Priority;
   content_encrypted: Buffer | null;
   fallback: string | null;
+  fallback_unless: string | null;
   expired: boolean;
   /** Seconds a push may wait for its device. */
   ttl: number;
@@ -115,11 +116,11 @@ async function begin(
   );
   const { rows } = await client.query<Row>(
     `SELECT d.id, d.notification_id, d.project_id, d.provider, d.device_id, d.status, d.turn,
-       d.retries, n.user_ref, n.priority, n.content_encrypted, n.fallback,
+       d.retries, n.user_ref, n.priority, n.content_encrypted, n.fallback, n.fallback_unless,
        n.expires_at <= now() AS expired,
        greatest(1, floor(extract(epoch FROM
-         least(n.expires_at, CASE n.fallback WHEN 'waiting' THEN n.fallback_at END) - now())))::int
-         AS ttl,
+         least(n.expires_at, CASE WHEN n.fallback = 'waiting' AND n.fallback_unless = 'confirmed'
+           THEN n.fallback_at END) - now())))::int AS ttl,
        p.email_daily_limit
      FROM notify.deliveries d
      JOIN notify.notifications n ON n.id = d.notification_id
@@ -202,7 +203,8 @@ async function begin(
       content: content.push!,
       urgent: row.priority === 'urgent',
       ttlSeconds: row.ttl,
-      ackToken: row.fallback === null ? null : context.vault.ackToken(row.notification_id),
+      ackToken:
+        row.fallback_unless !== 'confirmed' ? null : context.vault.ackToken(row.notification_id),
     };
     const { provider } = row;
     send = (signal) =>

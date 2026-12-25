@@ -114,16 +114,17 @@ function signAssertion(config: FcmConfig): string {
 /**
  * Android shows a message with a `notification` block by itself, without waking the
  * application up. So one that has to be confirmed goes as data only, and the application
- * shows it. Browsers also get data only: otherwise the Firebase SDK shows it twice.
+ * shows it, and so does one asked for with `dataOnly`. Browsers also get data only:
+ * otherwise the Firebase SDK shows it twice.
  */
 function buildMessage({ token, platform }: FcmTarget, message: PushMessage): object {
-  const { title, body, data, collapseKey, channelId } = message.content;
+  const { title, body, data, collapseKey, channelId, dataOnly } = message.content;
   const android = {
     priority: message.urgent || title !== undefined ? 'HIGH' : 'NORMAL',
     ttl: `${message.ttlSeconds}s`,
     ...(collapseKey && { collapse_key: collapseKey }),
   };
-  if (platform === 'android' && title !== undefined && !message.ackToken) {
+  if (platform === 'android' && title !== undefined && !message.ackToken && !dataOnly) {
     return {
       token,
       ...(data && { data }),
