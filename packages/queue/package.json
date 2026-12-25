@@ -49,6 +49,7 @@
   },
   "scripts": {
     "build": "tsdown",
+    "prepack": "tsdown",
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
