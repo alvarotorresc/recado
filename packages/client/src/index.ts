@@ -90,6 +90,11 @@ export type Device =
       subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
     };
 
+export type ListedDevice = Device & {
+  /** When the device itself last registered, as an ISO date. It takes back one given up on. */
+  registeredAt?: string;
+};
+
 export type DeviceInput = Device & { userRef: string };
 
 export interface RecadoClientOptions {
@@ -198,7 +203,7 @@ export class RecadoClient {
    * Leaves a person with these devices and no others, for an application that keeps its own
    * list. Not to be mixed with `registerDevice`.
    */
-  async replaceDevices(userRef: string, devices: Device[]): Promise<void> {
+  async replaceDevices(userRef: string, devices: ListedDevice[]): Promise<void> {
     await this.#request('PUT', `/v1/users/${encodeURIComponent(userRef)}/devices`, { devices });
   }
 

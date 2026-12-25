@@ -272,7 +272,14 @@ describe('devices', () => {
       await replace('ana', [phone('dead'), phone('alive')]);
       expect(await reached('ana')).toEqual(['alive']);
 
-      // Said by the device itself, it counts.
+      const at = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+      await replace('ana', [{ ...phone('dead'), registeredAt: at(-60) }, phone('alive')]);
+      expect(await reached('ana')).toEqual(['alive']);
+      // It registered with the application after that.
+      await replace('ana', [{ ...phone('dead'), registeredAt: at(60) }, phone('alive')]);
+      expect(await reached('ana')).toEqual(['alive', 'dead']);
+
+      // Said by the device itself, it counts too.
       await project.addPhone('ana', 'dead');
       expect(await reached('ana')).toEqual(['alive', 'dead']);
     });

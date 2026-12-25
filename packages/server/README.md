@@ -137,7 +137,7 @@ Not every message deserves an email because a phone was off for three minutes. W
 - After 5 failures in a row Firebase or Brevo is paused for that application, first for 1 minute and at most for 15. What waits is not lost, only delayed.
 - Rejected or missing credentials also pause it, with an error in the log, until they are fixed or the notifications expire.
 - A browser whose push service refuses the keys of the application fails alone if other browsers accept them, as it subscribed with older ones.
-- A device that no longer exists is forgotten. If the application lists it again among all those of a person, it stays forgotten; registering it on its own brings it back.
+- A device that no longer exists is forgotten. If the application lists it again among all those of a person, it stays forgotten, unless it says with `registeredAt` that the device has registered since. Registering it on its own also brings it back.
 - An address that bounces for good or complains is not written to again while the history is kept. For this, add a webhook in Brevo for transactional events, pointing at `https://<public address>/hooks/brevo/<project>` with the `webhookToken` as bearer token.
 - Emails have a daily limit for each application, 300 by default, counted in UTC. `normal` notifications can use 80 % of it; the rest is kept for the others. What does not fit waits for the next day.
 

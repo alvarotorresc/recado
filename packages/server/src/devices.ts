@@ -3,7 +3,7 @@ import type { Vault } from './crypto.js';
 import type { Queryable } from './database.js';
 import { deviceContext } from './deliveries.js';
 import { lockUser } from './notifications.js';
-import type { Device, DeviceRequest } from './requests.js';
+import type { Device, DeviceRequest, ListedDevice } from './requests.js';
 
 /**
  * Adds a device or notes that it is still in use. The same device registered by another
@@ -61,32 +61,36 @@ async function dropOverLimit(client: Queryable, projectId: string, userRef: stri
 
 /**
  * Leaves a person with these devices and no others, for an application that keeps its own
- * list. One that its push service has given up on stays that way.
+ * list. One that its push service has given up on stays that way, unless it registered
+ * again since: push services are sometimes wrong.
  */
 export async function replaceDevices(
   client: Queryable,
   vault: Vault,
   projectId: string,
   userRef: string,
-  devices: Device[],
+  devices: ListedDevice[],
 ): Promise<void> {
   await lockUser(client, projectId, userRef, 'exclusive');
   const listed = devices.map((device) => {
     const { address, ...rest } = parts(device);
-    return { ...rest, provider: device.provider, hash: vault.digest(address, 'device') };
+    const { provider, registeredAt = null } = device;
+    return { ...rest, provider, registeredAt, hash: vault.digest(address, 'device') };
   });
   await client.query(
     `DELETE FROM notify.devices
      WHERE project_id = $1 AND user_ref = $2 AND NOT (target_hash = ANY($3::bytea[]))`,
     [projectId, userRef, listed.map(({ hash }) => hash)],
   );
-  for (const { provider, platform, target, hash } of listed) {
+  for (const { provider, platform, target, hash, registeredAt } of listed) {
     await client.query(
       `INSERT INTO notify.devices AS d
          (project_id, user_ref, provider, platform, target_hash, target_encrypted)
        VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (project_id, target_hash) DO UPDATE SET user_ref = EXCLUDED.user_ref,
-         target_encrypted = CASE WHEN d.gone_at IS NULL THEN EXCLUDED.target_encrypted END,
+         target_encrypted = CASE WHEN d.gone_at IS NULL OR d.gone_at < $7::timestamptz
+           THEN EXCLUDED.target_encrypted END,
+         gone_at = CASE WHEN d.gone_at < $7::timestamptz THEN NULL ELSE d.gone_at END,
          last_seen_at = clock_timestamp()`,
       [
         projectId,
@@ -95,6 +99,7 @@ export async function replaceDevices(
         platform,
         hash,
         vault.encrypt(target, deviceContext(projectId)),
+        registeredAt,
       ],
     );
   }

@@ -138,9 +138,16 @@ export const deviceSchema = z.discriminatedUnion('provider', [
   fcmDevice.extend({ userRef }),
   webpushDevice.extend({ userRef }),
 ]);
+/** When the device itself last registered with the application. */
+const listed = { registeredAt: z.iso.datetime({ offset: true }).optional() };
 /** Everything a person has. */
+export type ListedDevice = Device & { registeredAt?: string | undefined };
 export const deviceListSchema = z.strictObject({
-  devices: z.array(z.discriminatedUnion('provider', [fcmDevice, webpushDevice])).max(100),
+  devices: z
+    .array(
+      z.discriminatedUnion('provider', [fcmDevice.extend(listed), webpushDevice.extend(listed)]),
+    )
+    .max(100),
 });
 export type DeviceRequest = z.infer<typeof deviceSchema>;
 export type Subscription = z.infer<typeof subscriptionSchema>;
