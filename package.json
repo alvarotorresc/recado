@@ -16,7 +16,7 @@
     "example:db": "docker compose -f examples/minimal/compose.yaml up",
     "example:worker": "tsx --tsconfig tsconfig.json examples/minimal/worker.ts",
     "example:enqueue": "tsx --tsconfig tsconfig.json examples/minimal/enqueue.ts",
-    "prepare": "lefthook install"
+    "prepare": "[ ! -e .git ] || lefthook install"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

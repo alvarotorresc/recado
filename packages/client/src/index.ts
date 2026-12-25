@@ -7,6 +7,8 @@ export interface PushContent {
   collapseKey?: string;
   /** Android notification channel. */
   channelId?: string;
+  /** On Android, hand the push to the application instead of letting the system show it. */
+  dataOnly?: boolean;
 }
 
 export interface EmailContent {
@@ -33,8 +35,11 @@ export interface NotificationInput {
   priority?: 'urgent' | 'transactional' | 'normal';
   push?: PushContent;
   email?: EmailContent;
-  /** Hold the email back, and send it only if no device confirms the push in time. */
-  fallback?: { afterSeconds: number };
+  /**
+   * Hold the email back, and send it only if the push does not make it in time: a device
+   * confirms it (`confirmed`, by default) or a push service accepts it (`accepted`).
+   */
+  fallback?: { afterSeconds: number; unless?: 'confirmed' | 'accepted' };
   /** After this long it is no longer worth delivering. One day by default. */
   ttlSeconds?: number;
 }

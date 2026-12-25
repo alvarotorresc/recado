@@ -597,6 +597,67 @@ describe('the fallback to email', () => {
     expect((await project.read(id)).status).toBe('failed');
   });
 
+  describe('unless the push is accepted', () => {
+    const quiet = {
+      ...urgent,
+      priority: 'normal',
+      fallback: { afterSeconds: 180, unless: 'accepted' },
+    };
+
+    it('should be enough that a push service takes it, with nothing to confirm', async () => {
+      await project.addPhone('ana', 'phone');
+      const id = await project.notify(quiet);
+      await h.run();
+      await live(600);
+
+      expect(destinations()).toEqual(['phone']);
+      // The phone may be off: the push is worth its whole life, not only those minutes.
+      expect(h.outbox[0]!.message).toMatchObject({ ackToken: null });
+      expect((h.outbox[0]!.message as PushMessage).ttlSeconds).toBeGreaterThan(DAY - 60);
+      expect(await project.read(id)).toMatchObject({ status: 'sent', fallback: 'cancelled' });
+    });
+
+    it('should be enough that one of the devices takes it', async () => {
+      await project.addPhone('ana', 'old phone');
+      await project.addPhone('ana', 'phone');
+      h.answer = ({ to }) =>
+        to === 'old phone' ? { result: 'permanent', code: 'unregistered', gone: true } : sent;
+      const id = await project.notify(quiet);
+      await h.run();
+      await live(600);
+
+      expect(destinations().sort()).toEqual(['old phone', 'phone']);
+      expect((await project.read(id)).status).toBe('sent');
+    });
+
+    it('should send the email at once when every device is gone, or there is none', async () => {
+      await project.notify(quiet);
+      await project.addPhone('eva', 'phone');
+      h.answer = ({ provider }) =>
+        provider === 'fcm' ? { result: 'permanent', code: 'unregistered', gone: true } : sent;
+      await project.notify({ ...quiet, userRef: 'eva' });
+
+      await h.run();
+
+      expect(destinations().sort()).toEqual([
+        'ana@customer.example',
+        'ana@customer.example',
+        'phone',
+      ]);
+    });
+
+    it('should send the email when the push service is down for that long', async () => {
+      await project.addPhone('ana', 'phone');
+      h.answer = ({ provider }) => (provider === 'fcm' ? down : sent);
+      const id = await project.notify(quiet);
+      await h.run();
+      await live(300, 30);
+
+      expect(destinations().filter((to) => to === 'ana@customer.example')).toHaveLength(1);
+      expect(await project.read(id)).toMatchObject({ status: 'sent', fallback: 'sent' });
+    });
+  });
+
   it('should either send the email or accept the confirmation when both come at once', async () => {
     for (let round = 0; round < 20; round += 1) {
       await h.reset();

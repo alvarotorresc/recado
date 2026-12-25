@@ -17,7 +17,13 @@ pnpm --filter recado build
 pnpm --filter recado pack --pack-destination /tmp
 ```
 
-Install it in a new project next to the clone:
+With pnpm it can also be installed from this repository, at a commit. It is built during the install, so the project has to allow it: pnpm says which line to add to `allowBuilds`.
+
+```sh
+pnpm add 'https://codeload.github.com/alvarotorresc/recado/tar.gz/<commit>#path:/packages/queue' pg
+```
+
+To follow the rest of this page, install the tarball in a new project next to the clone:
 
 ```sh
 mkdir ../recado-quickstart && cd ../recado-quickstart

@@ -124,6 +124,19 @@ describe('fcm', () => {
     });
   });
 
+  it('should send only data when the application shows its own notifications', async () => {
+    answerSend({ status: 200, body: { name: '1' } });
+    const content = { ...message().content, dataOnly: true };
+
+    await createFcm(fake.url)(config(), android, message({ content }), signal);
+
+    expect(sentMessage()).toEqual({
+      token: 'phone-token',
+      data: { orderId: '7', title: 'Title', body: 'Body' },
+      android: { priority: 'HIGH', ttl: '600s' },
+    });
+  });
+
   it('should send only data to a browser, and quietly when there is nothing to show', async () => {
     answerSend({ status: 200, body: { name: '1' } });
     const send = createFcm(fake.url);

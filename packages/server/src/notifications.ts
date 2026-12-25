@@ -87,9 +87,10 @@ export async function createNotification(
   const inserted = await client.query(
     `INSERT INTO notify.notifications
        (id, project_id, idempotency_key, request_hash, user_ref, type, priority,
-        content_encrypted, ttl_seconds, expires_at, fallback, fallback_at)
+        content_encrypted, ttl_seconds, expires_at, fallback, fallback_at, fallback_unless)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::int, now() + make_interval(secs => $9::int),
-       CASE WHEN $10::int IS NOT NULL THEN 'waiting' END, now() + make_interval(secs => $10::int))
+       CASE WHEN $10::int IS NOT NULL THEN 'waiting' END, now() + make_interval(secs => $10::int),
+       $11)
      ON CONFLICT (project_id, idempotency_key) DO NOTHING`,
     [
       id,
@@ -102,6 +103,7 @@ export async function createNotification(
       vault.encrypt(content, contentContext(id)),
       ttlSecondsOf(request),
       request.fallback?.afterSeconds ?? null,
+      request.fallback ? (request.fallback.unless ?? 'confirmed') : null,
     ],
   );
   if (inserted.rowCount === 0) {
@@ -177,9 +179,10 @@ export async function settle(client: Queryable, id: string): Promise<Notificatio
     project_id: string;
     status: NotificationStatus;
     fallback: string | null;
+    fallback_unless: string | null;
     acked: boolean;
   }>(
-    `SELECT project_id, status, fallback, acked_at IS NOT NULL AS acked
+    `SELECT project_id, status, fallback, fallback_unless, acked_at IS NOT NULL AS acked
      FROM notify.notifications WHERE id = $1 FOR UPDATE`,
     [id],
   );
@@ -195,7 +198,12 @@ export async function settle(client: Queryable, id: string): Promise<Notificatio
     rows.some(({ status }) => statuses.includes(status));
   const has = (...statuses: DeliveryStatus[]) => amongst(deliveries.rows, statuses);
 
-  if (notification.fallback === 'waiting') {
+  const accepted = notification.fallback_unless === 'accepted' && has('sent');
+  if (notification.fallback === 'waiting' && accepted) {
+    await client.query(`UPDATE notify.notifications SET fallback = 'cancelled' WHERE id = $1`, [
+      id,
+    ]);
+  } else if (notification.fallback === 'waiting') {
     if (!has('pending', 'sending', 'sent')) await sendFallback(client, id, notification.project_id);
     return 'pending';
   }
@@ -227,7 +235,7 @@ async function sendFallback(client: Queryable, id: string, projectId: string): P
   await addEmail(client, id, projectId);
 }
 
-/** Nobody confirmed in time. Does nothing if somebody did, or if the email has gone already. */
+/** The push did not make it in time. Does nothing if it did, or if the email has gone already. */
 export async function fallBackIfWaiting(client: Queryable, id: string): Promise<void> {
   const { rows } = await client.query<{ project_id: string }>(
     `SELECT project_id FROM notify.notifications

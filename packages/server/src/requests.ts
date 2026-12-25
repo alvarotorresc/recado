@@ -22,6 +22,8 @@ const pushSchema = z
       .optional(),
     /** Android notification channel. */
     channelId: z.string().min(1).max(100).optional(),
+    /** On Android, hand the push to the application instead of letting the system show it. */
+    dataOnly: z.boolean().optional(),
   })
   .refine((push) => push.title !== undefined || push.body === undefined, {
     message: 'A body needs a title.',
@@ -66,8 +68,14 @@ export const notificationSchema = z
     priority: z.enum(['urgent', 'transactional', 'normal']).optional(),
     push: pushSchema.optional(),
     email: emailSchema.optional(),
-    /** Hold the email back, and send it only if no device confirms the push in time. */
-    fallback: z.strictObject({ afterSeconds: z.int().min(10).max(86_400) }).optional(),
+    /** Hold the email back, and send it only if the push does not make it in time. */
+    fallback: z
+      .strictObject({
+        afterSeconds: z.int().min(10).max(86_400),
+        /** What counts as making it. "confirmed" when missing. */
+        unless: z.enum(['confirmed', 'accepted']).optional(),
+      })
+      .optional(),
     /** After this long the notification is no longer worth delivering. One day if missing. */
     ttlSeconds: z.int().min(60).max(2_419_200).optional(),
   })
