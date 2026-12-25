@@ -75,6 +75,23 @@ describe('RecadoClient', () => {
     });
   });
 
+  it('should leave a person with the devices of the list', async () => {
+    await client.replaceDevices('ana', [
+      { provider: 'fcm', platform: 'android', token: 'phone' },
+      { provider: 'fcm', platform: 'android', token: 'tablet' },
+    ]);
+    await client.replaceDevices('ana', [{ provider: 'fcm', platform: 'android', token: 'tablet' }]);
+    await client.notify({
+      idempotencyKey: 'alert:1',
+      type: 'alert',
+      userRef: 'ana',
+      push: { title: 'Hi' },
+    });
+    await h.run();
+
+    expect(h.outbox.map(({ to }) => to)).toEqual(['tablet']);
+  });
+
   it('should carry the reply address of an email to the provider', async () => {
     const replyTo = 'eva@customer.example';
 

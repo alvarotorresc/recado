@@ -129,7 +129,8 @@ export async function createNotification(
     const { rows } = await client.query<{ id: string }>(
       `INSERT INTO notify.deliveries (notification_id, project_id, provider, device_id)
        SELECT $1, project_id, provider, id FROM notify.devices
-       WHERE project_id = $2 AND user_ref = $3 AND ($4 OR provider <> 'webpush')
+       WHERE project_id = $2 AND user_ref = $3 AND gone_at IS NULL
+         AND ($4 OR provider <> 'webpush')
        RETURNING id`,
       [id, projectId, request.userRef, request.push.title !== undefined],
     );

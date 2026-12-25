@@ -164,7 +164,9 @@ function classify(response: Response, body: unknown): Outcome {
     case 'UNREGISTERED':
       return { result: 'permanent', code: 'unregistered', gone: true };
     case 'SENDER_ID_MISMATCH':
-      return { result: 'permanent', code: 'sender_id_mismatch', gone: true };
+      // The device is fine for another Firebase project: maybe for the right one, if the
+      // credentials are what is wrong.
+      return { result: 'permanent', code: 'sender_id_mismatch' };
     case 'INVALID_ARGUMENT': {
       // Either the token or the message is wrong. Only the first says anything about the
       // device, and forgetting it by mistake would leave the person without notifications.
