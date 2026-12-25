@@ -238,6 +238,56 @@ describe('devices', () => {
     expect(await devicesOf('ana')).toBe(0);
   });
 
+  describe('all those of a person', () => {
+    const phone = (token: string) => ({ provider: 'fcm', platform: 'android', token });
+    const replace = async (userRef: string, devices: object[]) =>
+      (await project.request('PUT', `/v1/users/${userRef}/devices`, { devices })).status;
+    const reached = async (userRef: string) => {
+      h.outbox = [];
+      await project.notify({ type: 'x', userRef, push });
+      await h.run();
+      return h.outbox.map(({ to }) => to).sort();
+    };
+
+    it('should be the ones of the last list, and no others', async () => {
+      await project.addPhone('eva', 'shared');
+      expect(await replace('ana', [phone('old'), phone('kept')])).toBe(204);
+      expect(await replace('ana', [phone('kept'), phone('shared')])).toBe(204);
+
+      expect(await reached('ana')).toEqual(['kept', 'shared']);
+      expect(await reached('eva')).toEqual([]);
+
+      expect(await replace('ana', [])).toBe(204);
+      expect(await reached('ana')).toEqual([]);
+    });
+
+    it('should not come back by being listed once their push service forgot them', async () => {
+      await replace('ana', [phone('dead'), phone('alive')]);
+      h.answer = ({ to }) =>
+        to === 'dead'
+          ? { result: 'permanent', code: 'unregistered', gone: true }
+          : { result: 'sent', code: 'sent' };
+      expect(await reached('ana')).toEqual(['alive', 'dead']);
+
+      await replace('ana', [phone('dead'), phone('alive')]);
+      expect(await reached('ana')).toEqual(['alive']);
+
+      // Said by the device itself, it counts.
+      await project.addPhone('ana', 'dead');
+      expect(await reached('ana')).toEqual(['alive', 'dead']);
+    });
+
+    it('should be left as they were by a list with something wrong', async () => {
+      await replace('ana', [phone('phone')]);
+      const { subscription } = createBrowser('https://elsewhere.example/1');
+
+      expect(await replace('ana', [{ provider: 'webpush', subscription }])).toBe(422);
+      expect(await replace('ana', [{ provider: 'fcm' }])).toBe(422);
+
+      expect(await reached('ana')).toEqual(['phone']);
+    });
+  });
+
   it('should only take subscriptions of known push services', async () => {
     const register = async (endpoint: string) =>
       (

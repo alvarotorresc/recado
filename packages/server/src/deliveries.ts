@@ -191,7 +191,7 @@ async function begin(
     // The device may be somebody else's by now: the same phone with another account.
     const { rows: devices } = await client.query<{ target_encrypted: Buffer }>(
       `SELECT target_encrypted FROM notify.devices
-       WHERE id = $1 AND project_id = $2 AND user_ref = $3`,
+       WHERE id = $1 AND project_id = $2 AND user_ref = $3 AND gone_at IS NULL`,
       [row.device_id, row.project_id, row.user_ref],
     );
     if (!devices[0]) return close('failed', 'device_gone');
@@ -295,10 +295,11 @@ async function finish(
       await closeDelivery(client, claim.deliveryId, 'failed', outcome.code);
       if (outcome.gone) {
         // Unless the device registered again while the message was on its way.
-        await client.query('DELETE FROM notify.devices WHERE id = $1 AND last_seen_at <= $2', [
-          claim.deviceId,
-          rows[0].started_at,
-        ]);
+        await client.query(
+          `UPDATE notify.devices SET gone_at = now(), target_encrypted = NULL
+           WHERE id = $1 AND last_seen_at <= $2`,
+          [claim.deviceId, rows[0].started_at],
+        );
       }
       break;
     case 'retry': {

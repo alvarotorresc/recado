@@ -50,7 +50,9 @@ export async function projectStats(db: Queryable, projectId: string): Promise<ob
          SELECT sent FROM notify.email_usage
          WHERE project_id = $1 AND day = (now() AT TIME ZONE 'UTC')::date), 0),
        'emailDailyLimit', (SELECT email_daily_limit FROM notify.projects WHERE id = $1),
-       'devices', (SELECT count(*)::int FROM notify.devices WHERE project_id = $1)
+       'devices', (
+         SELECT count(*)::int FROM notify.devices WHERE project_id = $1 AND gone_at IS NULL
+       )
      ) AS stats`,
     [projectId],
   );

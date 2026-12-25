@@ -123,19 +123,26 @@ export const subscriptionSchema = z.object({
   keys: z.object({ p256dh: base64url(65), auth: base64url(16) }),
 });
 
+const fcmDevice = z.strictObject({
+  provider: z.literal('fcm'),
+  platform: z.enum(['android', 'web']),
+  token: z.string().min(1).max(4096),
+});
+const webpushDevice = z.strictObject({
+  provider: z.literal('webpush'),
+  subscription: subscriptionSchema,
+});
+export type Device = z.infer<typeof fcmDevice> | z.infer<typeof webpushDevice>;
+
 export const deviceSchema = z.discriminatedUnion('provider', [
-  z.strictObject({
-    userRef,
-    provider: z.literal('fcm'),
-    platform: z.enum(['android', 'web']),
-    token: z.string().min(1).max(4096),
-  }),
-  z.strictObject({
-    userRef,
-    provider: z.literal('webpush'),
-    subscription: subscriptionSchema,
-  }),
+  fcmDevice.extend({ userRef }),
+  webpushDevice.extend({ userRef }),
 ]);
+/** Everything a person has. */
+export const deviceListSchema = z.strictObject({
+  devices: z.array(z.discriminatedUnion('provider', [fcmDevice, webpushDevice])).max(100),
+});
+export const confirmationSchema = z.strictObject({ idempotencyKey });
 export type DeviceRequest = z.infer<typeof deviceSchema>;
 export type Subscription = z.infer<typeof subscriptionSchema>;
 

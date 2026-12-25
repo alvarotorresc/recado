@@ -3,7 +3,7 @@ import type { Vault } from './crypto.js';
 import type { Queryable } from './database.js';
 import { deviceContext } from './deliveries.js';
 import { lockUser } from './notifications.js';
-import type { DeviceRequest } from './requests.js';
+import type { Device, DeviceRequest } from './requests.js';
 
 /**
  * Adds a device or notes that it is still in use. The same device registered by another
@@ -15,18 +15,15 @@ export async function registerDevice(
   projectId: string,
   device: DeviceRequest,
 ): Promise<void> {
-  const [address, platform, target] =
-    device.provider === 'fcm'
-      ? [device.token, device.platform, { token: device.token, platform: device.platform }]
-      : [device.subscription.endpoint, 'web', device.subscription];
-
+  const { address, platform, target } = parts(device);
   await client.query(
     `INSERT INTO notify.devices
        (project_id, user_ref, provider, platform, target_hash, target_encrypted)
      VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (project_id, target_hash) DO UPDATE SET user_ref = EXCLUDED.user_ref,
        provider = EXCLUDED.provider, platform = EXCLUDED.platform,
-       target_encrypted = EXCLUDED.target_encrypted, last_seen_at = clock_timestamp()`,
+       target_encrypted = EXCLUDED.target_encrypted, gone_at = NULL,
+       last_seen_at = clock_timestamp()`,
     [
       projectId,
       device.userRef,
@@ -36,15 +33,72 @@ export async function registerDevice(
       vault.encrypt(target, deviceContext(projectId)),
     ],
   );
-  // Over the limit, the ones not seen for longest go.
+  await dropOverLimit(client, projectId, device.userRef);
+}
+
+/** What identifies a device, and what is kept to reach it. */
+function parts(device: Device) {
+  return device.provider === 'fcm'
+    ? {
+        address: device.token,
+        platform: device.platform,
+        target: { token: device.token, platform: device.platform },
+      }
+    : { address: device.subscription.endpoint, platform: 'web', target: device.subscription };
+}
+
+/** The ones not seen for longest go. */
+async function dropOverLimit(client: Queryable, projectId: string, userRef: string) {
   await client.query(
     `DELETE FROM notify.devices WHERE id IN (
-       SELECT id FROM notify.devices WHERE project_id = $1 AND user_ref = $2
+       SELECT id FROM notify.devices WHERE project_id = $1 AND user_ref = $2 AND gone_at IS NULL
        ORDER BY last_seen_at DESC, id
        OFFSET (SELECT max_devices_per_user FROM notify.projects WHERE id = $1)
      )`,
-    [projectId, device.userRef],
+    [projectId, userRef],
   );
+}
+
+/**
+ * Leaves a person with these devices and no others, for an application that keeps its own
+ * list. One that its push service has given up on stays that way.
+ */
+export async function replaceDevices(
+  client: Queryable,
+  vault: Vault,
+  projectId: string,
+  userRef: string,
+  devices: Device[],
+): Promise<void> {
+  await lockUser(client, projectId, userRef, 'exclusive');
+  const listed = devices.map((device) => {
+    const { address, ...rest } = parts(device);
+    return { ...rest, provider: device.provider, hash: vault.digest(address, 'device') };
+  });
+  await client.query(
+    `DELETE FROM notify.devices
+     WHERE project_id = $1 AND user_ref = $2 AND NOT (target_hash = ANY($3::bytea[]))`,
+    [projectId, userRef, listed.map(({ hash }) => hash)],
+  );
+  for (const { provider, platform, target, hash } of listed) {
+    await client.query(
+      `INSERT INTO notify.devices AS d
+         (project_id, user_ref, provider, platform, target_hash, target_encrypted)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (project_id, target_hash) DO UPDATE SET user_ref = EXCLUDED.user_ref,
+         target_encrypted = CASE WHEN d.gone_at IS NULL THEN EXCLUDED.target_encrypted END,
+         last_seen_at = clock_timestamp()`,
+      [
+        projectId,
+        userRef,
+        provider,
+        platform,
+        hash,
+        vault.encrypt(target, deviceContext(projectId)),
+      ],
+    );
+  }
+  await dropOverLimit(client, projectId, userRef);
 }
 
 export async function removeDevice(

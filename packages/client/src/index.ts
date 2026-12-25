@@ -82,14 +82,15 @@ export interface NotificationDetails {
   }[];
 }
 
-export type DeviceInput =
-  | { userRef: string; provider: 'fcm'; platform: 'android' | 'web'; token: string }
+export type Device =
+  | { provider: 'fcm'; platform: 'android' | 'web'; token: string }
   | {
-      userRef: string;
       provider: 'webpush';
       /** What `PushSubscription.toJSON()` returns in the browser. */
       subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
     };
+
+export type DeviceInput = Device & { userRef: string };
 
 export interface RecadoClientOptions {
   /** Where the service is, for example `http://recado:8080`. */
@@ -191,6 +192,22 @@ export class RecadoClient {
   /** `target` is the token of FCM or the endpoint of the subscription. */
   async removeDevice(target: string): Promise<void> {
     await this.#request('DELETE', '/v1/devices', { target });
+  }
+
+  /**
+   * Leaves a person with these devices and no others, for an application that keeps its own
+   * list. Not to be mixed with `registerDevice`.
+   */
+  async replaceDevices(userRef: string, devices: Device[]): Promise<void> {
+    await this.#request('PUT', `/v1/users/${encodeURIComponent(userRef)}/devices`, { devices });
+  }
+
+  /**
+   * Says that a device showed the push, for an application whose devices already tell it so.
+   * With a fallback, the email does not go out.
+   */
+  async confirm(idempotencyKey: string): Promise<void> {
+    await this.#request('POST', '/v1/confirmations', { idempotencyKey });
   }
 
   /** Erases the devices of a person and everything that was sent to them. */

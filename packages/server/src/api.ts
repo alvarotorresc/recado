@@ -10,17 +10,20 @@ import { z } from 'zod';
 import { authenticateBrevo, recordEvents } from './bounces.js';
 import type { Vault } from './crypto.js';
 import { transaction } from './database.js';
-import { forgetUser, registerDevice, removeDevice } from './devices.js';
-import { acknowledge, createNotification, resend } from './notifications.js';
+import { forgetUser, registerDevice, removeDevice, replaceDevices } from './devices.js';
+import { acknowledge, confirm, createNotification, resend } from './notifications.js';
 import { authenticate } from './projects.js';
 import {
   ackSchema,
   batchSchema,
+  confirmationSchema,
+  deviceListSchema,
   deviceRemovalSchema,
   deviceSchema,
   idempotencyKey,
   notificationSchema,
   userRef,
+  type Device,
 } from './requests.js';
 import { projectStats, readNotification } from './queries.js';
 
@@ -105,6 +108,8 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
   app.use('/v1/notifications/batch', bodyLimit({ maxSize: MAX_BATCH_BYTES, onError: tooLarge }));
   app.use('/v1/notifications', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
   app.use('/v1/devices', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
+  app.use('/v1/users/*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
+  app.use('/v1/confirmations', bodyLimit({ maxSize: MAX_ACK_BYTES, onError: tooLarge }));
 
   app.post('/v1/notifications', async (c) => {
     const key = check(idempotencyKey, c.req.header('idempotency-key'));
@@ -174,15 +179,25 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
     }
   });
 
+  // The answer does not say whether there was anything to confirm.
+  app.post('/v1/confirmations', async (c) => {
+    const { idempotencyKey: key } = check(confirmationSchema, await readJson(c.req));
+    await transaction(pool, (client) => confirm(client, c.get('projectId'), key));
+    return c.body(null, 204);
+  });
+
+  const assertAllowed = (device: Device) => {
+    if (device.provider !== 'webpush' || isEndpointAllowed(device.subscription.endpoint)) return;
+    throw new Refusal(
+      422,
+      'endpoint_not_allowed',
+      'The endpoint does not belong to a known push service.',
+    );
+  };
+
   app.put('/v1/devices', async (c) => {
     const device = check(deviceSchema, await readJson(c.req));
-    if (device.provider === 'webpush' && !isEndpointAllowed(device.subscription.endpoint)) {
-      throw new Refusal(
-        422,
-        'endpoint_not_allowed',
-        'The endpoint does not belong to a known push service.',
-      );
-    }
+    assertAllowed(device);
     await transaction(pool, (client) => registerDevice(client, vault, c.get('projectId'), device));
     return c.body(null, 204);
   });
@@ -191,6 +206,16 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
   app.delete('/v1/devices', async (c) => {
     const { target } = check(deviceRemovalSchema, await readJson(c.req));
     await removeDevice(pool, vault, c.get('projectId'), target);
+    return c.body(null, 204);
+  });
+
+  app.put('/v1/users/:userRef/devices', async (c) => {
+    const user = check(userRef, c.req.param('userRef'));
+    const { devices } = check(deviceListSchema, await readJson(c.req));
+    devices.forEach(assertAllowed);
+    await transaction(pool, (client) =>
+      replaceDevices(client, vault, c.get('projectId'), user, devices),
+    );
     return c.body(null, 204);
   });
 
