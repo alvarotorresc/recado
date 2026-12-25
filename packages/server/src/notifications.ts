@@ -266,15 +266,6 @@ export async function acknowledge(client: Queryable, id: string): Promise<void> 
   await settle(client, id);
 }
 
-/** The same, said by an application that has its own way of hearing from its devices. */
-export async function confirm(client: Queryable, projectId: string, key: string): Promise<void> {
-  const { rows } = await client.query<{ id: string }>(
-    'SELECT id FROM notify.notifications WHERE project_id = $1 AND idempotency_key = $2',
-    [projectId, key],
-  );
-  if (rows[0]) await acknowledge(client, rows[0].id);
-}
-
 /**
  * Tries the failed deliveries of a notification again, with as much time as it had at first.
  * If the email took the place of the pushes, only the email.

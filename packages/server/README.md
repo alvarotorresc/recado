@@ -73,7 +73,6 @@ curl http://localhost:8080/v1/notifications \
 | ------------------------------------ | ---------------------------------------------------------------------- |
 | `POST /v1/notifications`             | Asks for a notification. Needs `Idempotency-Key`                       |
 | `POST /v1/notifications/batch`       | Up to 100, each with its `idempotencyKey`. Each is accepted or refused |
-| `POST /v1/confirmations`             | Says that a device showed the push of an `idempotencyKey`              |
 | `GET /v1/notifications/{id}`         | Its state, deliveries and attempts. Never the texts or the address     |
 | `POST /v1/notifications/{id}/resend` | Tries a failed or expired one again                                    |
 | `PUT /v1/devices`                    | Registers a phone or a browser, or says that it is still in use        |
@@ -114,8 +113,6 @@ Content-Type: application/json
 ```
 
 On Android the push arrives as data only, with `title`, `body` and `channelId` among the data, because a push that the system shows by itself does not wake the application up. The answer is always `204`, whether the token is real or not.
-
-An application whose devices already tell it that a push arrived does not need any of this on them: it can say so itself with `POST /v1/confirmations`.
 
 Not every message deserves an email because a phone was off for three minutes. With `"unless": "accepted"`, a push that some push service accepted is enough: nothing has to be confirmed, the push can wait for its device until the notification expires, and the email goes out only if there is no device, all of them are gone or no push service has taken it within `afterSeconds`.
 

@@ -597,28 +597,6 @@ describe('the fallback to email', () => {
     expect((await project.read(id)).status).toBe('failed');
   });
 
-  it('should also take the word of the application', async () => {
-    await project.addPhone('ana', 'phone');
-    await project.notify(urgent, 'alert:1');
-    const id = await project.notify(urgent, 'alert:2');
-    await h.run();
-
-    const stranger = await h.createProject();
-    for (const [from, idempotencyKey] of [
-      [project, 'alert:1'],
-      [project, 'nothing:1'],
-      [stranger, 'alert:2'],
-    ] as const) {
-      const response = await from.request('POST', '/v1/confirmations', { idempotencyKey });
-      expect(response.status).toBe(204);
-    }
-    await live(600);
-
-    // Only the first was confirmed by its own application.
-    expect(destinations().filter((to) => to === 'ana@customer.example')).toHaveLength(1);
-    expect(await project.read(id)).toMatchObject({ fallback: 'sent' });
-  });
-
   describe('unless the push is accepted', () => {
     const quiet = {
       ...urgent,

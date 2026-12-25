@@ -17,7 +17,7 @@ await recado.notify({
 });
 ```
 
-The other methods are `notifyMany`, `getNotification`, `confirm`, `replaceDevices`, `removeDevice` and `forgetUser`.
+The other methods are `notifyMany`, `getNotification`, `replaceDevices`, `removeDevice` and `forgetUser`.
 
 ## When it fails
 

@@ -142,7 +142,6 @@ export const deviceSchema = z.discriminatedUnion('provider', [
 export const deviceListSchema = z.strictObject({
   devices: z.array(z.discriminatedUnion('provider', [fcmDevice, webpushDevice])).max(100),
 });
-export const confirmationSchema = z.strictObject({ idempotencyKey });
 export type DeviceRequest = z.infer<typeof deviceSchema>;
 export type Subscription = z.infer<typeof subscriptionSchema>;
 

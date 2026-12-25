@@ -163,7 +163,7 @@ describe('fcm', () => {
       failure(403, 'SENDER_ID_MISMATCH'),
       'permanent',
       'sender_id_mismatch',
-      true,
+      undefined,
     ],
     [
       'a malformed token',

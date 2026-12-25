@@ -202,14 +202,6 @@ export class RecadoClient {
     await this.#request('PUT', `/v1/users/${encodeURIComponent(userRef)}/devices`, { devices });
   }
 
-  /**
-   * Says that a device showed the push, for an application whose devices already tell it so.
-   * With a fallback, the email does not go out.
-   */
-  async confirm(idempotencyKey: string): Promise<void> {
-    await this.#request('POST', '/v1/confirmations', { idempotencyKey });
-  }
-
   /** Erases the devices of a person and everything that was sent to them. */
   async forgetUser(userRef: string): Promise<void> {
     await this.#request('DELETE', `/v1/users/${encodeURIComponent(userRef)}`);

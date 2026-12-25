@@ -11,12 +11,11 @@ import { authenticateBrevo, recordEvents } from './bounces.js';
 import type { Vault } from './crypto.js';
 import { transaction } from './database.js';
 import { forgetUser, registerDevice, removeDevice, replaceDevices } from './devices.js';
-import { acknowledge, confirm, createNotification, resend } from './notifications.js';
+import { acknowledge, createNotification, resend } from './notifications.js';
 import { authenticate } from './projects.js';
 import {
   ackSchema,
   batchSchema,
-  confirmationSchema,
   deviceListSchema,
   deviceRemovalSchema,
   deviceSchema,
@@ -109,7 +108,6 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
   app.use('/v1/notifications', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
   app.use('/v1/devices', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
   app.use('/v1/users/*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: tooLarge }));
-  app.use('/v1/confirmations', bodyLimit({ maxSize: MAX_ACK_BYTES, onError: tooLarge }));
 
   app.post('/v1/notifications', async (c) => {
     const key = check(idempotencyKey, c.req.header('idempotency-key'));
@@ -177,13 +175,6 @@ export function createApi({ pool, vault, logger, isEndpointAllowed }: ApiContext
       case 'purged':
         throw new Refusal(409, 'content_purged', 'Its content has already been erased.');
     }
-  });
-
-  // The answer does not say whether there was anything to confirm.
-  app.post('/v1/confirmations', async (c) => {
-    const { idempotencyKey: key } = check(confirmationSchema, await readJson(c.req));
-    await transaction(pool, (client) => confirm(client, c.get('projectId'), key));
-    return c.body(null, 204);
   });
 
   const assertAllowed = (device: Device) => {
